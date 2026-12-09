@@ -11,7 +11,7 @@ import glob
 from google import genai
 from google.genai import types
 from deepeval import assert_test
-from deepeval.test_case import LLMTestCase, LLMTestCaseParams, ToolCall
+from deepeval.test_case import LLMTestCase, LLMTestCaseParams, ToolCall, MCPServer
 from deepeval.metrics import GEval, ToolCorrectnessMetric, MCPUseMetric
 from deepeval.metrics.g_eval import Rubric
 from deepeval.models.base_model import DeepEvalBaseLLM
@@ -46,31 +46,50 @@ def load_vars():
 VARS = load_vars()
 
 class Goose(DeepEvalBaseLLM):
-    def __init__(self, model="ministral-3:3b", stats_collector=None, test_id=None, provider="ollama"):
+    def __init__(self, model="ministral-3:3b", stats_collector=None, test_id=None, provider=None):
         self.model = model
-        self.provider = provider
+        self.provider = provider or os.environ.get("GOOSE_PROVIDER")
         self.stats_collector = stats_collector
         self.test_id = test_id or "unknown"
 
     def load_model(self):
         return self.model
 
+    @staticmethod
+    def _clean_output(text: str) -> str:
+        # Intercept Goose runtime errors printed to stdout
+        if "Ran into this error:" in text or "Request failed:" in text:
+            raise RuntimeError(f"Goose execution failed with message:\n{text}")
+
+        # Strip reasoning/thinking blocks from models like DeepSeek or Qwen
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+        # Extract JSON if enclosed in markdown code fences
+        json_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
+        if json_match:
+            return json_match.group(1).strip()
+
+        return cleaned
+
     def generate(self, prompt: str) -> str:
-        command = ["goose", "run", "--text", prompt, "--provider", self.provider, "--model", self.model, "--quiet", "--stats"]
+        command = ["goose", "run", "--text", prompt, "--model", self.model, "--quiet", "--stats"]
+        if self.provider:
+            command.extend(["--provider", self.provider])
         try:
             env = {
                 **os.environ,
-                "GOOSE_PROVIDER": self.provider,
                 "GOOSE_MODEL": self.model,
                 "UYUNI_MCP_DISABLE_ELICITATION": "true",
                 "UYUNI_MCP_WRITE_TOOLS_ENABLED": "true",
             }
+            if self.provider:
+                env["GOOSE_PROVIDER"] = self.provider
             result = subprocess.run(
                 command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, encoding="utf-8", env=env
             )
             if self.stats_collector is not None and result.stderr:
                 self.stats_collector.append((self.test_id, result.stderr))
-            return result.stdout.strip()
+            return self._clean_output(result.stdout.strip())
         except (subprocess.CalledProcessError, FileNotFoundError) as e:
             error_message = f"Goose command failed: {e}"
             if hasattr(e, 'stderr'):
@@ -81,14 +100,17 @@ class Goose(DeepEvalBaseLLM):
             raise RuntimeError(error_message) from e
 
     async def a_generate(self, prompt: str) -> str:
-        command = ["goose", "run", "--text", prompt, "--provider", self.provider, "--model", self.model, "--quiet", "--stats"]
+        command = ["goose", "run", "--text", prompt, "--model", self.model, "--quiet", "--stats"]
+        if self.provider:
+            command.extend(["--provider", self.provider])
         env = {
             **os.environ,
-            "GOOSE_PROVIDER": self.provider,
             "GOOSE_MODEL": self.model,
             "UYUNI_MCP_DISABLE_ELICITATION": "true",
             "UYUNI_MCP_WRITE_TOOLS_ENABLED": "true",
         }
+        if self.provider:
+            env["GOOSE_PROVIDER"] = self.provider
         proc = await asyncio.create_subprocess_exec(
             *command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env
         )
@@ -99,7 +121,7 @@ class Goose(DeepEvalBaseLLM):
         if proc.returncode != 0:
             error_message = f"Goose command failed with code {proc.returncode}:\n{stderr_str}"
             raise RuntimeError(error_message)
-        return stdout.decode('utf-8').strip()
+        return self._clean_output(stdout.decode('utf-8').strip())
 
     def get_model_name(self):
         return self.model
@@ -435,6 +457,7 @@ def test_uyuni_mcp_deepeval(test_case, record_property, goose_stats_collector, r
         tools_called=actual_tools,
         expected_tools=expected_tools,
         retrieval_context=actual_tool_outputs,
+        mcp_servers=[MCPServer(server_name="mcp-server-uyuni")] if "mcp_use_criteria" in test_case else None,
     )
 
     try:
