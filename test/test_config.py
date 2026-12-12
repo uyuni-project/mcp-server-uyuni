@@ -38,6 +38,16 @@ def test_config_rejects_non_http_scheme(monkeypatch):
         _reload_config_module()
 
 
+def test_config_server_name_defaults_and_overrides(monkeypatch):
+    monkeypatch.setenv("UYUNI_SERVER", "https://mock-server.local")
+    monkeypatch.delenv("UYUNI_MCP_SERVER_NAME", raising=False)
+
+    assert _reload_config_module().CONFIG["UYUNI_MCP_SERVER_NAME"] == "mcp-server-uyuni"
+
+    monkeypatch.setenv("UYUNI_MCP_SERVER_NAME", "uyuni-prod")
+    assert _reload_config_module().CONFIG["UYUNI_MCP_SERVER_NAME"] == "uyuni-prod"
+
+
 def test_config_keeps_auth_optional(monkeypatch):
     monkeypatch.setenv("UYUNI_SERVER", "https://mock-server.local")
     monkeypatch.delenv("UYUNI_AUTH_SERVER", raising=False)

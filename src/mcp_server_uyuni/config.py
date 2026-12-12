@@ -89,6 +89,7 @@ log_level_str = os.environ.get('UYUNI_MCP_LOG_LEVEL', 'info').upper()
 UYUNI_MCP_LOG_LEVEL = getattr(logging, log_level_str, logging.INFO)
 
 UYUNI_PRODUCT_NAME= os.environ.get("UYUNI_PRODUCT_NAME", "Uyuni")
+UYUNI_MCP_SERVER_NAME = os.environ.get("UYUNI_MCP_SERVER_NAME", "mcp-server-uyuni")
 
 
 CONFIG = {
@@ -105,5 +106,6 @@ CONFIG = {
     "UYUNI_MCP_PORT": UYUNI_MCP_PORT,
     "UYUNI_MCP_PUBLIC_URL": UYUNI_MCP_PUBLIC_URL,
     "AUTH_SERVER": UYUNI_AUTH_SERVER,
-    "UYUNI_PRODUCT_NAME": UYUNI_PRODUCT_NAME
+    "UYUNI_PRODUCT_NAME": UYUNI_PRODUCT_NAME,
+    "UYUNI_MCP_SERVER_NAME": UYUNI_MCP_SERVER_NAME
 }
