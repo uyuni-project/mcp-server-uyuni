@@ -101,6 +101,9 @@ UYUNI_MCP_LOG_FILE_PATH=/var/log/mcp-server-uyuni.log
 # Set the logging level. Can be 'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'. Defaults to 'INFO'.
 UYUNI_MCP_LOG_LEVEL=DEBUG
 
+# Name shown by the MCP server (serverInfo.name). Defaults to 'mcp-server-uyuni'.
+UYUNI_MCP_SERVER_NAME=mcp-server-uyuni
+
 # Required to bootstrap new systems into Uyuni via the `add_system` tool.
 UYUNI_SSH_PRIV_KEY="-----BEGIN OPENSSH PRIVATE KEY-----\n..."
 UYUNI_SSH_PRIV_KEY_PASS=""

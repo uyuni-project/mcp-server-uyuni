@@ -68,7 +68,7 @@ auth_provider = AuthProvider(
 ) if CONFIG["AUTH_SERVER"] else None
 product = CONFIG["UYUNI_PRODUCT_NAME"] if CONFIG["UYUNI_PRODUCT_NAME"] else "Uyuni" 
 mcp = FastMCP(
-    "mcp-server-uyuni",
+    CONFIG["UYUNI_MCP_SERVER_NAME"],
     auth=auth_provider,
     instructions=f"MCP tools for {product}: manage mixed Linux systems, groups, patches/updates, and scheduled actions via API tools.",
 )
