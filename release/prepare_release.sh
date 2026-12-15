@@ -48,7 +48,7 @@ if ! gh auth status >/dev/null 2>&1; then
 fi
 
 # 6. Verify required release scripts exist
-for script in release/bump_version.py release/update_readme.py release/generate_changelog.sh release/run_release_tests.py; do
+for script in release/bump_version.py release/pydeps.py release/update_readme.py release/generate_changelog.sh release/run_release_tests.py; do
     if [ ! -f "$REPO_ROOT/$script" ]; then
         echo "Error: Required script '$script' was not found in $REPO_ROOT." >&2
         exit 1
@@ -93,6 +93,10 @@ git checkout -b "release-$VERSION" "$REMOTE/main"
 # 2. Execute release/bump_version.py
 echo "Bumping version to $VERSION in pyproject.toml, uv.lock, and RPM spec..."
 uv run "$REPO_ROOT/release/bump_version.py" "$VERSION"
+
+echo "Updating RPM spec dependencies with release/pydeps.py..."
+SPEC_PATH="$REPO_ROOT/release/packages/mlm/python-mcp-server-mlm/python-mcp-server-mlm.spec"
+uv run "$REPO_ROOT/release/pydeps.py" "$SPEC_PATH"
 
 # 3. Execute release/update_readme.py
 echo "Updating tool list in README.md..."
