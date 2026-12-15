@@ -28,34 +28,33 @@ It is designed to be run as a container remotely (HTTP) or locally (stdio), offe
 
 ## Tool List
 
-* `list_systems`: Fetches a list of active systems from the Uyuni server, returning their names and IDs.
-* `get_system_details`: Gets details of the specified system.
-* `get_system_event_history`: Gets the event/action history of the specified system.
-* `get_system_event_details`: Gets the details of the event associated with the especified server and event ID.
-* `find_systems_by_name`: Lists systems that match the provided hostname.
-* `find_systems_by_ip`: Lists systems that match the provided IP address.
-* `get_system_updates`: Checks if a specific system has pending updates (relevant errata).
-* `summarize_system_updates`: Returns low-token summary counts for pending updates of a specific system (optional `advisory_types` filter).
-* `query_system_updates`: Returns paginated pending updates for a specific system with optional CVE expansion and optional `advisory_types` filter.
-* `check_all_systems_for_updates`: Checks all active systems for pending updates.
-* `summarize_fleet_updates`: Returns low-token paginated summary of systems with pending updates.
-* `list_systems_needing_update_for_cve`: Finds systems requiring a security update for a specific CVE identifier.
-* `list_systems_needing_reboot`: Fetches a list of systems from the Uyuni server that require a reboot.
-* `get_unscheduled_errata`: Lists applicable and unscheduled patches for a system.
-* `list_activation_keys`: Retrieves a list of available activation keys for bootstrapping new systems.
-* `list_all_scheduled_actions`: Fetches a list of all scheduled, in-progress, completed, or failed actions.
-* `list_system_groups`: Fetches a list of system groups from the Uyuni server.
-* `list_group_systems`: Lists the systems in a system group.
-* `schedule_pending_updates_to_system`: Checks for pending updates on a system, schedules all of them to be applied.
-* `schedule_specific_update`: Schedules a specific update (erratum) to be applied to a system.
-* `add_system`: Bootstraps and registers a new system with Uyuni using an activation key.
-* `remove_system`: Decommissions and removes a system from Uyuni management.
-* `schedule_system_reboot`: Schedules a reboot for a specified system.
-* `cancel_action`: Cancels a previously scheduled action, such as an update or reboot.
-* `create_system_group`: Creates a new system group in Uyuni.
-* `add_systems_to_group`: Adds systems to a system group.
-* `remove_systems_from_group`: Removes systems from a system group.
-
+* `list_systems`: List active systems in Uyuni.
+* `get_system_details`: Get details for one system.
+* `get_system_event_history`: List events for one system.
+* `get_system_event_details`: Get one event detail.
+* `find_systems_by_name`: Find systems by hostname.
+* `find_systems_by_ip`: Find systems by IP address.
+* `get_system_updates`: Get pending updates for one system.
+* `summarize_system_updates`: Summarize pending updates for one system.
+* `query_system_updates`: Query pending updates for one system.
+* `check_all_systems_for_updates`: Check all active systems for pending updates.
+* `summarize_fleet_updates`: Summarize fleet update status.
+* `schedule_pending_updates_to_system`: Schedule all pending updates for one system.
+* `schedule_specific_update`: Schedule one specific update for one system.
+* `add_system`: Register a new system in Uyuni via SSH bootstrap.
+* `remove_system`: Remove a system from Uyuni.
+* `list_systems_needing_update_for_cve`: List systems affected by a CVE.
+* `list_systems_needing_reboot`: List systems that require reboot.
+* `schedule_system_reboot`: Schedule an immediate reboot for one system.
+* `list_all_scheduled_actions`: Query scheduled actions.
+* `cancel_action`: Cancel a scheduled action.
+* `list_activation_keys`: List activation keys available to the current user.
+* `get_unscheduled_errata`: List unscheduled errata for one system.
+* `list_system_groups`: List system groups.
+* `create_system_group`: Create a new system group in Uyuni.
+* `list_group_systems`: List systems in one group.
+* `add_systems_to_group`: Add systems to a group.
+* `remove_systems_from_group`: Remove systems from a group.
 ## Getting Started
 
 To use the Uyuni MCP Server, follow these two main steps:
