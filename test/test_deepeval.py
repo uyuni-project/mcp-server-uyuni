@@ -39,7 +39,7 @@ def load_vars():
 VARS = load_vars()
 
 class GoogleGemini(DeepEvalBaseLLM):
-    def __init__(self, model="gemini-2.5-flash-lite"):
+    def __init__(self, model="gemini-3.5-flash-lite"):
         self.model_name = model
         self.api_key = os.environ.get("GOOGLE_API_KEY")
         if not self.api_key:
@@ -97,7 +97,7 @@ def remove_additional_properties(schema: dict) -> dict:
 
 async def run_mcp_agent(prompt: str, model: str = None) -> tuple[str, list, list]:
     if not model:
-        model = os.environ.get("AGENT_MODEL", "gemini-2.5-flash-lite")
+        model = os.environ.get("AGENT_MODEL", "gemini-3.5-flash-lite")
     server_params = StdioServerParameters(
         command="uv",
         args=["run", "mcp-server-uyuni"],
@@ -233,7 +233,7 @@ def test_uyuni_mcp_deepeval(test_case, record_property):
     actual_output, actual_tool_calls, actual_tool_outputs = query_mcp_server(prompt)
     actual_output = actual_output or "(No output returned by the model)"
 
-    judge_model = os.environ.get("JUDGE_MODEL", "gemini-2.5-flash-lite")
+    judge_model = os.environ.get("JUDGE_MODEL", "gemini-3.5-flash-lite")
     default_rubric = [
         Rubric(score_range=(0, 3), expected_outcome="The actual output is incorrect or irrelevant."),
         Rubric(score_range=(4, 6), expected_outcome="The actual output is partially correct or misses some key details."),
