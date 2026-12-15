@@ -25,7 +25,7 @@ The acceptance test cases in this document are automated using the **DeepEval** 
 
 The test suite is defined in `test/test_deepeval.py` and outputs results in JUnit XML format.
 
-> **Note on Model Selection:** Do not use `flash-lite` model variants for acceptance testing. While `flash-lite` is optimized for fast conversational responses, it is prone to hallucinations during complex agent executions. Use `google:gemini-2.5-flash`, which is specifically optimized for Model Context Protocol (MCP) and reliable tool interaction.
+> Note on Model Selection: Legacy 2.x flash-lite variants were prone to tool-calling hallucinations and should be avoided. For fast, low-cost MCP acceptance testing, google:gemini-3.5-flash-lite supports reliable function calling and agentic workflows.
 
 ### Prerequisites
 
