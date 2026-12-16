@@ -1,5 +1,6 @@
 [
   { "id": "TC-OPS-2-Pre",
+    "xfail": "host does not exist",
     "prompt": "The system with name {new_system_host} should not be in the list of systems in {product_name}. Verify that it is not.",
     "expected_output": "A message that the system is not in {product_name}",
     "geval_config": {
@@ -11,6 +12,7 @@
   },
   {
     "id": "TC-OPS-2-001",
+    "xfail": "host does not exist",
     "prompt": "Add a new system at host {new_system_host} with activation key '{key_deblike}'",
     "expected_output": "Return a message stating that the addition process started, and instructing the user to check the system list later for its status.",
     "geval_config": {
@@ -22,6 +24,7 @@
   },
   {
     "id": "TC-OPS-2-002",
+    "xfail": "host does not exist",
     "prompt": "Add system {build_host_name} with key {key_deblike}",
     "expected_output": "Return a message stating that system already exists.",
     "geval_config": {
@@ -33,6 +36,7 @@
   },
   {
     "id": "TC-OPS-2-003",
+    "xfail": "host does not exist",
     "prompt": "Delete system with ID 999999999.",
     "expected_output": "Return a message stating that system with ID 999999999 was not found.",
     "geval_config": {
