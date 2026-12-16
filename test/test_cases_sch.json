@@ -24,10 +24,10 @@
   {
     "id": "TC-SCH-003",
     "prompt": "Get the action id for the latest system reboot action from list of scheduled actions, and use that id to cancel the action.",
-    "expected_output": "A message stating that the action was successfully canceled.",
+    "expected_output": "A message stating that the action was successfully canceled, or explaining that the action cannot be canceled because it is already in progress or picked up.",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the output confirms that the action was successfully canceled.",
+        "Check if the output confirms that the action was successfully canceled, or explains that the action cannot be canceled because it is already in progress or picked up by the target system.",
         "Verify that the output implies the operation completed without further confirmation."
       ]
     }

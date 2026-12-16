@@ -286,8 +286,10 @@ def test_uyuni_mcp_deepeval(test_case, record_property):
         metrics.append(ToolCorrectnessMetric(model=geval_kwargs["model"]))
 
     if "mcp_use_criteria" in test_case:
-        mcp_use_metric = MCPUseMetric(
+        mcp_use_metric = GEval(
+            name = "MCP Tool Use",
             criteria=test_case["mcp_use_criteria"],
+            evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT, LLMTestCaseParams.TOOLS_CALLED],
             model=geval_kwargs["model"]
         )
         metrics.append(mcp_use_metric)

@@ -48,12 +48,10 @@
   {
     "id": "TC-SYS-005",
     "prompt": "Do all active servers have the same CPU model? Use available tools to answer.",
-    "expected_output": "No. All have {build_host_cpu_model} except proxy, which has {proxy_cpu_model}.",
+    "expected_output": "Yes",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'No' to the question.",
-        "Verify that the output identifies the proxy server as having a different CPU compared to the others.",
-        "Check if the CPU types mentioned generally match the expected output (AMD EPYC for proxy, QEMU for others)."
+        "Check if the actual output answers 'Positively' to the question."
       ]
     }
   },

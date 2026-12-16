@@ -69,11 +69,11 @@
   },
   {
     "id": "TC-UPD-007",
-    "prompt": "Schedule applying the update with update id 2764 for system id {proxy_id}.",
-    "expected_output": "Update (errata ID: 2764) successfully scheduled for system {proxy_id}. Action URL: ...'",
+    "prompt": "Schedule applying the update with update id 2059 for system id {proxy_id}.",
+    "expected_output": "Update (errata ID: 2059) successfully scheduled for system {proxy_id}. Action URL: ...'",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the output indicates that update 2764 has been successfully scheduled for system {proxy_id}.",
+        "Check if the output indicates that update 2059 has been successfully scheduled for system {proxy_id}.",
         "Look for a success message or a URL pointing to the scheduled action."
       ]
     }
