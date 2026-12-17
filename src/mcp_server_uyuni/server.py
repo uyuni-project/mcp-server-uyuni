@@ -271,47 +271,68 @@ async def _get_system_details(system_identifier: str, ctx: Context, token: str) 
             uuid_call,
             cpu_call,
             network_call,
-            products_call
+            products_call,
+            return_exceptions=True,
         )
 
         details_result, uuid_result, cpu_result, network_result, products_result = results
 
+    if isinstance(details_result, Exception):
+        logger.warning(f"Failed to fetch details for system {system_id}: {details_result}")
+        return {}
+
     if isinstance(details_result, dict):
+        if isinstance(uuid_result, Exception):
+            logger.warning(f"Failed to fetch UUID for system {system_id}: {uuid_result}")
+            uuid_val = None
+        else:
+            uuid_val = uuid_result
+
         # Only add the identifier if the API returned actual data
         system_details = {
-            "system_id": details_result["id"],
-            "system_name": details_result["profile_name"],
-            "last_boot": details_result["last_boot"],
-            "uuid": uuid_result
+            "system_id": details_result.get("id"),
+            "system_name": details_result.get("profile_name"),
+            "last_boot": details_result.get("last_boot"),
+            "uuid": uuid_val,
         }
 
         if isinstance(cpu_result, dict):
             cpu_details = {
-                "family": cpu_result["family"],
-                "mhz": cpu_result["mhz"],
-                "model": cpu_result["model"],
-                "vendor": cpu_result["vendor"],
-                "arch": cpu_result["arch"]
+                "family": cpu_result.get("family"),
+                "mhz": cpu_result.get("mhz"),
+                "model": cpu_result.get("model"),
+                "vendor": cpu_result.get("vendor"),
+                "arch": cpu_result.get("arch"),
             }
             system_details["cpu"] = cpu_details
+        elif isinstance(cpu_result, Exception):
+            logger.warning(f"Failed to fetch CPU information for system {system_id}: {cpu_result}")
         else:
             logger.error(f"Unexpected API response when getting CPU information for system {system_id}")
             logger.error(cpu_result)
 
         if isinstance(network_result, dict):
             network_details = {
-                "hostname": network_result["hostname"],
-                "ip": network_result["ip"],
-                "ip6": network_result["ip6"]
+                "hostname": network_result.get("hostname"),
+                "ip": network_result.get("ip"),
+                "ip6": network_result.get("ip6"),
             }
             system_details["network"] = network_details
+        elif isinstance(network_result, Exception):
+            logger.warning(f"Failed to fetch network information for system {system_id}: {network_result}")
         else:
             logger.error(f"Unexpected API response when getting network information for system {system_id}")
             logger.error(network_result)
 
         if isinstance(products_result, list):
-            base_product = [p["friendlyName"] for p in products_result if p["isBaseProduct"]]
+            base_product = [
+                p.get("friendlyName")
+                for p in products_result
+                if isinstance(p, dict) and p.get("isBaseProduct")
+            ]
             system_details["installed_products"] = base_product
+        elif isinstance(products_result, Exception):
+            logger.warning(f"Failed to fetch installed products for system {system_id}: {products_result}")
         else:
             logger.error(f"Unexpected API response when getting installed products for system {system_id}")
             logger.error(products_result)
@@ -1953,10 +1974,11 @@ async def _manage_group_systems(group_name: str, system_identifiers: List[str], 
         else:
             msg = f"Failed to {action_str[0]} systems. Check server logs. (API Result: {api_result})"
             logger.error(msg)
+            return msg
 
 def main_cli():
 
-    logger.info("Running {product} MCP server.")
+    logger.info(f"Running {product} MCP server.")
 
     if CONFIG["UYUNI_MCP_TRANSPORT"] == Transport.HTTP.value:
         if CONFIG["AUTH_SERVER"]:
