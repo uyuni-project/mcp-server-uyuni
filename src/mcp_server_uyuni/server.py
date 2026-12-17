@@ -15,6 +15,7 @@
 import inspect
 import os
 import asyncio
+import re
 from typing import Any, List, Dict, Optional, Union, Coroutine
 import httpx
 from datetime import datetime, timezone
@@ -1406,39 +1407,56 @@ async def _list_systems_needing_update_for_cve(
     limit: int = 50,
     offset: int = 0,
 ) -> Dict[str, Any]:
+    normalized_cve = str(cve_identifier).strip().upper()
+    if not re.match(r"^CVE-\d{4}-\d{4,}$", normalized_cve):
+        raise ValueError(
+            f"Invalid CVE identifier '{cve_identifier}'. Expected format 'CVE-YYYY-NNNN...' (e.g., 'CVE-2023-1234')."
+        )
+
     affected_systems_map = {}  # Use a dict to store unique systems by ID {system_id: {details}}
     normalized_limit, normalized_offset = normalize_pagination(limit=limit, offset=offset, default_limit=50, max_limit=500)
     empty_result = {
         'items': [],
-        'meta': build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset)
+        'meta': {
+            **build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset),
+            'filters': {'cve_identifier': normalized_cve},
+            'status': 'error',
+        }
     }
 
     find_by_cve_path = '/rhn/manager/api/errata/findByCve'
     list_affected_systems_path = '/rhn/manager/api/errata/listAffectedSystems'
     async with _make_client() as client:
         # 1. Call findByCve (login will be handled by the helper)
-        logger.info(f"Searching for errata related to CVE: {cve_identifier}")
+        logger.info(f"Searching for errata related to CVE: {normalized_cve}")
         errata_list = await call_uyuni_api(
             client=client,
             method="GET",
             api_path=find_by_cve_path,
-            params={'cveName': cve_identifier},
-            error_context=f"finding errata for CVE {cve_identifier}",
+            params={'cveName': normalized_cve},
+            error_context=f"finding errata for CVE {normalized_cve}",
             token=token,
         )
 
         if errata_list is None: # API call failed
             return empty_result
         if not isinstance(errata_list, list):
-            msg = f"Expected a list of errata for CVE {cve_identifier}, but received: {type(errata_list)}"
+            msg = f"Expected a list of errata for CVE {normalized_cve}, but received: {type(errata_list)}"
             logger.error(msg)
             await ctx.error(msg)
             return empty_result
         if not errata_list:
-            msg = f"No errata found for CVE {cve_identifier}."
+            msg = f"No errata found for CVE {normalized_cve}."
             logger.info(msg)
             await ctx.info(msg)
-            return empty_result
+            return {
+                'items': [],
+                'meta': {
+                    **build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset),
+                    'filters': {'cve_identifier': normalized_cve},
+                    'status': 'no_errata_found',
+                }
+            }
 
         # 2. For each erratum, call listAffectedSystems
         for erratum in errata_list:
@@ -1447,7 +1465,7 @@ async def _list_systems_needing_update_for_cve(
                 logger.warning(f"Skipping erratum due to missing 'advisory_name': {erratum}")
                 continue
 
-            logger.info(f"Fetching systems affected by advisory: {advisory_name} (related to CVE: {cve_identifier})")
+            logger.info(f"Fetching systems affected by advisory: {advisory_name} (related to CVE: {normalized_cve})")
             systems_data_result = await call_uyuni_api(
                 client=client,
                 method="GET",
@@ -1472,7 +1490,7 @@ async def _list_systems_needing_update_for_cve(
                             affected_systems_map[system_id] = {
                                 'system_id': str(system_id),
                                 'system_name': system_name,
-                                'cve_identifier': cve_identifier
+                                'cve_identifier': normalized_cve
                             }
                     else:
                         logger.warning(f"Received system data with missing ID or name for advisory {advisory_name}: {system_info}")
@@ -1482,16 +1500,17 @@ async def _list_systems_needing_update_for_cve(
     affected_systems_list = list(affected_systems_map.values())
 
     if not affected_systems_list:
-        msg = f"No systems found affected by CVE {cve_identifier} after checking all related errata."
+        msg = f"No systems found affected by CVE {normalized_cve} after checking all related errata."
         logger.info(msg)
         await ctx.info(msg)
     else:
-        logger.info(f"Found {len(affected_systems_list)} unique system(s) affected by CVE {cve_identifier}.")
+        logger.info(f"Found {len(affected_systems_list)} unique system(s) affected by CVE {normalized_cve}.")
 
     paged_items, meta = paginate_items(affected_systems_list, limit=normalized_limit, offset=normalized_offset)
     meta['filters'] = {
-        'cve_identifier': cve_identifier,
+        'cve_identifier': normalized_cve,
     }
+    meta['status'] = 'ok' if affected_systems_list else 'no_affected_systems'
     return {
         'items': paged_items,
         'meta': meta,
