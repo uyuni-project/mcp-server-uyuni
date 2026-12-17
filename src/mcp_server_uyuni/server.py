@@ -1181,14 +1181,21 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
             return msg
         raise
 
-        if isinstance(api_result, list) and api_result and isinstance(api_result[0], int):
-            action_id = api_result[0]
-            logger.info(f"Successfully scheduled action {action_id} to apply {len(errata_ids)} errata to system {system_identifier}.")
-            return f"Update successfully scheduled. Action URL: {_get_action_url(action_id)}"
-        else:
-            msg = f"Failed to schedule errata for system {system_identifier}. Unexpected API response format. Result: {api_result}"
-            logger.error(msg)
-            return msg
+    if isinstance(api_result, list) and api_result and isinstance(api_result[0], int):
+        action_id = api_result[0]
+        success_message = (
+            f"Successfully scheduled action {action_id} to apply "
+            f"{len(errata_ids)} errata to system {system_identifier}."
+        )
+        logger.info(success_message)
+        return f"Update successfully scheduled. Action URL: {_get_action_url(action_id)}"
+    else:
+        msg = (
+            f"Failed to schedule errata for system {system_identifier}. "
+            f"Unexpected API response format. Result: {api_result}"
+        )
+        logger.error(msg)
+        return msg
 
 
 @write_tool()
