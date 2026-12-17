@@ -30,6 +30,7 @@ from .uyuni_api import call as call_uyuni_api, login as uyuni_login, TIMEOUT_HAP
 from .config import CONFIG
 from .auth import AuthProvider
 from .errors import (
+    HTTPError,
     UnexpectedResponse,
     NotFoundError
 )
@@ -280,9 +281,9 @@ async def _get_system_details(system_identifier: str, ctx: Context, token: str) 
 
     if isinstance(details_result, Exception):
         logger.warning(f"Failed to fetch details for system {system_id}: {details_result}")
-        return {}
+        raise NotFoundError("System", system_identifier)
 
-    if isinstance(details_result, dict):
+    if isinstance(details_result, dict) and details_result:
         if isinstance(uuid_result, Exception):
             logger.warning(f"Failed to fetch UUID for system {system_id}: {uuid_result}")
             uuid_val = None
@@ -340,9 +341,8 @@ async def _get_system_details(system_identifier: str, ctx: Context, token: str) 
 
         return system_details
     else:
-        logger.error(f"Unexpected API response when getting details for system {system_id}")
-        logger.error(details_result)
-    return {}
+        logger.warning(f"No details found for system {system_id}: {details_result}")
+        raise NotFoundError("System", system_identifier)
 
 @mcp.tool()
 async def get_system_event_history(system_identifier: str, ctx: Context, offset: int = 0, limit: int = 10, earliest_date: Optional[str] = None):
@@ -550,7 +550,7 @@ async def _resolve_system_id(system_identifier: str, ctx: Context, token: str) -
     """
     token = await extract_token(ctx, token)
 
-    id_str = str(system_identifier)
+    id_str = str(system_identifier).strip()
     if id_str.isdigit():
         return id_str
 
@@ -703,10 +703,21 @@ async def _get_system_updates(
             perform_login=False
         )
 
-        results = await asyncio.gather(
-            relevant_errata_call,
-            unscheduled_errata_call
-        )
+        try:
+            results = await asyncio.gather(
+                relevant_errata_call,
+                unscheduled_errata_call
+            )
+        except UnexpectedResponse as e:
+            err_msg = str(e.response or "").lower()
+            if any(term in err_msg for term in ("not found", "invalid", "does not exist", "no such system")):
+                raise NotFoundError("System", system_identifier) from e
+            raise
+        except HTTPError as e:
+            if e.status_code == 404:
+                raise NotFoundError("System", system_identifier) from e
+            raise
+
         relevant_updates_list, unscheduled_updates_list = results
 
         if not isinstance(relevant_updates_list, list):
@@ -1080,14 +1091,19 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
     ):
         return "Operation cancelled."
 
-    update_info = await _get_system_updates(
-        system_identifier=system_identifier,
-        token=token,
-        ctx=ctx,
-        include_cves=False,
-        limit=None,
-        offset=0,
-    )
+    try:
+        update_info = await _get_system_updates(
+            system_identifier=system_identifier,
+            token=token,
+            ctx=ctx,
+            include_cves=False,
+            limit=None,
+            offset=0,
+        )
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
 
     if not update_info or not update_info.get('has_pending_updates'):
         msg = f"No pending updates found for system {system_identifier}."
@@ -1117,21 +1133,41 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
         logger.error(msg)
         return msg
 
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
+
     msg = f"Found {len(errata_ids)} errata to apply for system {system_identifier} (ID: {system_id}). IDs: {errata_ids}"
     logger.info(msg)
     await ctx.info(msg)
 
-    async with _make_client() as client:
-        payload = {"sid": int(system_id), "errataIds": errata_ids, "allowModules": True}
-        api_result = await call_uyuni_api(
-            client=client,
-            method="POST",
-            api_path="/rhn/manager/api/system/scheduleApplyErrata",
-            json_body=payload,
-            error_context=f"scheduling errata application for system {system_identifier}",
-            token=token
-        )
+    try:
+        async with _make_client() as client:
+            payload = {"sid": int(system_id), "errataIds": errata_ids, "allowModules": True}
+            api_result = await call_uyuni_api(
+                client=client,
+                method="POST",
+                api_path="/rhn/manager/api/system/scheduleApplyErrata",
+                json_body=payload,
+                error_context=f"scheduling errata application for system {system_identifier}",
+                token=token
+            )
+    except UnexpectedResponse as e:
+        err_msg = str(e.response or "").lower()
+        if any(term in err_msg for term in ("not found", "invalid", "does not exist", "no such system")):
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
+    except HTTPError as e:
+        if e.status_code == 404:
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
 
         if isinstance(api_result, list) and api_result and isinstance(api_result[0], int):
             action_id = api_result[0]
@@ -1144,7 +1180,7 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
 
 
 @write_tool()
-async def schedule_specific_update(system_identifier: str, errata_id: Union[str, int], ctx: Context) -> str:
+async def schedule_specific_update(system_identifier: str, errata_id: int, ctx: Context) -> str:
     """Schedule one specific update for one system.
 
     Inputs: `system_identifier` (`system_name` or `system_id`), `errata_id`.
@@ -1160,13 +1196,18 @@ async def schedule_specific_update(system_identifier: str, errata_id: Union[str,
     return await _schedule_specific_update(system_identifier, errata_id, ctx, token)
 
 
-async def _schedule_specific_update(system_identifier: str, errata_id: Union[str, int], ctx: Context, token: str) -> str:
+async def _schedule_specific_update(system_identifier: str, errata_id: int, ctx: Context, token: str) -> str:
     try:
         errata_id_int = int(errata_id)
     except (ValueError, TypeError):
         return f"Invalid errata ID '{errata_id}'. The ID must be an integer."
 
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
 
     logger.info(f"Attempting to apply specific update (errata ID: {errata_id}) to system: {system_identifier}")
 
@@ -1341,12 +1382,10 @@ async def remove_system(system_identifier: str, ctx: Context, cleanup: bool = Tr
 
 
 async def _remove_system(system_identifier: str, ctx: Context, token: str, cleanup: bool = True) -> str:
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
-
-    # Check if the system exists before proceeding
-    active_systems = await _list_systems(token)
-    if not any(s.get('system_id') == system_id for s in active_systems):
-        message = f"System with ID {system_id} not found."
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        message = f"System with ID {system_identifier} not found."
         logger.warning(message)
         return message
 
@@ -1593,7 +1632,12 @@ async def schedule_system_reboot(system_identifier: str, ctx:Context) -> str:
     return await _schedule_system_reboot(system_identifier, token, ctx)
 
 async def _schedule_system_reboot(system_identifier: str, token: str, ctx: Context) -> str:
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
 
     if not await elicit_approval(
         ctx,
@@ -1606,26 +1650,40 @@ async def _schedule_system_reboot(system_identifier: str, token: str, ctx: Conte
     # Generate current time in ISO 8601 format (UTC)
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    async with _make_client() as client:
-        payload = {"sid": int(system_id), "earliestOccurrence": now_iso}
-        api_result = await call_uyuni_api(
-            client=client,
-            method="POST",
-            api_path=schedule_reboot_path,
-            json_body=payload,
-            error_context=f"scheduling reboot for system {system_identifier}",
-            token=token
-        )
+    try:
+        async with _make_client() as client:
+            payload = {"sid": int(system_id), "earliestOccurrence": now_iso}
+            api_result = await call_uyuni_api(
+                client=client,
+                method="POST",
+                api_path=schedule_reboot_path,
+                json_body=payload,
+                error_context=f"scheduling reboot for system {system_identifier}",
+                token=token
+            )
 
-        # uyuni's scheduleReboot API returns an integer action ID directly in 'result'
-        if isinstance(api_result, int):
-            action_id = api_result
-            action_detail_url = _get_action_url(action_id)
-            success_message = f"System reboot successfully scheduled. Action URL: {action_detail_url}"
-            logger.info(success_message)
-            return success_message
-        else:
-            return "Unexpected API response format when scheduling reboot. Check server logs for details."
+            # uyuni's scheduleReboot API returns an integer action ID directly in 'result'
+            if isinstance(api_result, int):
+                action_id = api_result
+                action_detail_url = _get_action_url(action_id)
+                success_message = f"System reboot successfully scheduled. Action URL: {action_detail_url}"
+                logger.info(success_message)
+                return success_message
+            else:
+                return "Unexpected API response format when scheduling reboot. Check server logs for details."
+    except UnexpectedResponse as e:
+        err_msg = str(e.response or "").lower()
+        if any(term in err_msg for term in ("not found", "invalid", "does not exist", "no such system")):
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
+    except HTTPError as e:
+        if e.status_code == 404:
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
 
 @mcp.tool()
 async def list_all_scheduled_actions(
@@ -1992,10 +2050,15 @@ async def _manage_group_systems(group_name: str, system_identifiers: List[str], 
     ):
         return "Operation cancelled."
 
-    # Resolve all system IDs in parallel
-    resolved_sid_values = await asyncio.gather(
-        *[_resolve_system_id(identifier, ctx, token) for identifier in system_identifiers]
-    )
+    try:
+        resolved_sid_values = await asyncio.gather(
+            *[_resolve_system_id(identifier, ctx, token) for identifier in system_identifiers]
+        )
+    except NotFoundError as e:
+        msg = f"System with ID {e.identifier} not found."
+        logger.warning(msg)
+        return msg
+
     resolved_ids = [int(sid) for sid in resolved_sid_values]
 
     if not resolved_ids:
