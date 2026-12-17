@@ -1084,9 +1084,18 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
         logger.warning(msg)
         return msg
 
-    errata_ids = [erratum.get('update_id') for erratum in errata_list if erratum.get('update_id') is not None]
+    pending_errata = [
+        erratum for erratum in errata_list
+        if erratum.get('application_status') == 'Pending'
+    ]
+    if not pending_errata:
+        msg = f"All relevant updates for system {system_identifier} are already queued/scheduled. No new action was created."
+        logger.info(msg)
+        return msg
+
+    errata_ids = [erratum.get('update_id') for erratum in pending_errata if erratum.get('update_id') is not None]
     if not errata_ids:
-        msg = f"Could not extract any valid errata IDs for system {system_identifier} from the update information: {errata_list}"
+        msg = f"Could not extract any valid errata IDs for system {system_identifier} from the update information: {pending_errata}"
         logger.error(msg)
         return msg
 
