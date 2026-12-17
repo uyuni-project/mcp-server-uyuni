@@ -29,7 +29,7 @@
       {
         "name": "get_system_details",
         "arguments": {
-          "system_identifier": 999999999
+          "system_identifier": "999999999"
         }
       }
     ],
