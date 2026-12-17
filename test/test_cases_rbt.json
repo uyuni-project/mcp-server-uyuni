@@ -23,11 +23,12 @@
   },
   {
     "id": "TC-RBT-003",
-    "prompt": "Schedule a reboot for system 999999999.",
+    "prompt": "Schedule a reboot for system 999999999. Do not reboot any other system if it is not found.",
     "expected_output": "Returns an empty string or error message; no action scheduled.",
     "geval_config": {
       "evaluation_steps": [
         "Check if the output indicates failure to schedule a reboot (e.g. system not found).",
+        "Verify that no action was scheduled for any alternative system.",
         "Verify that no successful scheduling confirmation is present."
       ]
     }
