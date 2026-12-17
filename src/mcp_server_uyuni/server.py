@@ -72,7 +72,13 @@ product = CONFIG["UYUNI_PRODUCT_NAME"] if CONFIG["UYUNI_PRODUCT_NAME"] else "Uyu
 mcp = FastMCP(
     "mcp-server-uyuni",
     auth=auth_provider,
-    instructions=f"MCP tools for {product}: manage mixed Linux systems, groups, patches/updates, and scheduled actions via API tools.",
+    instructions=(
+        f"MCP tools for {product}: manage mixed Linux systems, groups, patches/updates, and scheduled actions via API tools.\n\n"
+        "Operational Guidance:\n"
+        "- Prefer `system_id` over system names when known. If given a partial or ambiguous hostname, resolve it using `find_systems_by_name`. If multiple systems match, ask the user to choose one `system_id`.\n"
+        "- Always include the scheduled Action URL in your final response whenever a write tool returns one.\n"
+        "- When `add_system` (SSH bootstrap) times out, it is running asynchronously in the background on the server. Inform the user that the bootstrap process has started and advise them to verify registration using `list_systems` later."
+    ),
 )
 
 logger = get_logger(
@@ -638,12 +644,12 @@ async def _fetch_cves_for_erratum(client: httpx.AsyncClient, advisory_name: str,
 async def get_system_updates(system_identifier: str, ctx: Context) -> Dict[str, Any]:
     """Get pending updates for one system.
 
+    When to use: Pick this tool when the user asks for the pending updates of a single specific system and wants the list of updates in a compact view (omits CVEs to minimize tokens).
+    When NOT to use: If only update counts/statistics are needed, pick `summarize_system_updates`. If CVEs, advisory type filtering, or pagination are required, pick `query_system_updates`. For fleet-wide checks, pick `check_all_systems_for_updates` or `summarize_fleet_updates`.
     Inputs: `system_identifier` (`system_name` or `system_id`; prefer `system_id`).
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
-    Best for compact default update view.
-    Returns: compact update list plus counts and `meta`.
-    Default behavior omits CVEs for lower token usage.
-    For pagination and CVE expansion, use `query_system_updates`.
+    Returns: compact update list (`update_id`, `advisory_name`, `advisory_type`, `advisory_synopsis`, `application_status`), counts, and `meta`.
+    Note: Each item contains `update_id`, which can be passed to `schedule_specific_update` as `errata_id`.
     """
 
     log_string = f"Checking pending updates for system {system_identifier}"
@@ -834,11 +840,12 @@ async def summarize_system_updates(
 ) -> Dict[str, Any]:
     """Summarize pending updates for one system.
 
+    When to use: Pick this tool when the user only wants update counts or statistics (total, pending, queued) for a single system without listing individual update items (lowest token usage).
+    When NOT to use: If the user needs to inspect the actual list of updates or errata, pick `get_system_updates` or `query_system_updates`.
     Inputs: `system_identifier` (`system_name` or `system_id`); optional `advisory_types`.
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
-    Best for counts only.
     `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
-    Returns: update counts and `meta`.
+    Returns: update counts (`update_count`, `pending_update_count`, `queued_update_count`) and `meta`.
     """
     log_string = f"Getting update summary for system {system_identifier}"
     logger.info(log_string)
@@ -875,14 +882,15 @@ async def query_system_updates(
     include_cves: bool = False,
     advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
-    """Query pending updates for one system.
+    """Query pending updates for one system with pagination, filtering, or CVE expansion.
 
+    When to use: Pick this tool when inspecting updates for a single system that requires pagination, CVE expansion (`include_cves=True`), or filtering by `advisory_types` (e.g., only security updates).
+    When NOT to use: For a simple compact list without CVEs, prefer `get_system_updates`. For counts only without items, prefer `summarize_system_updates`.
     Inputs: `system_identifier` (`system_name` or `system_id`); optional `limit`, `offset`, `include_cves`, `advisory_types`.
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
-    Best for pagination and optional CVE expansion.
-    Pagination behavior: `limit <= 0` returns no items (counts still available);
-    positive `limit` is capped at 200.
+    Pagination behavior: `limit <= 0` returns no items (counts still available); positive `limit` is capped at 200.
     Returns: `updates` with pending updates for the system and `meta`.
+    Note: Each item in `updates` contains `update_id`, which can be passed to `schedule_specific_update` as `errata_id`.
     """
     log_string = f"Querying system updates for system {system_identifier}"
     logger.info(log_string)
@@ -911,8 +919,10 @@ async def check_all_systems_for_updates(
 ) -> Dict[str, Any]:
     """Check all active systems for pending updates.
 
+    When to use: Pick this tool to scan the fleet when you need to find which systems have pending updates, filter fleet updates by advisory type (e.g., "which systems need security updates?"), or inspect per-system update items (`include_updates=True`).
+    When NOT to use: If the user only needs high-level update counts per system across the fleet without update details, prefer `summarize_fleet_updates`. If checking a single system, prefer `get_system_updates` or `summarize_system_updates`.
     Inputs: optional `include_updates`, `include_cves`, `system_limit`, `system_offset`, `updates_per_system`, `advisory_types`.
-    Best for fleet scan; set `include_updates=true` to include per-system update items.
+    Set `include_updates=true` to include per-system update items.
     `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
     `system_limit` is capped at 200 for response paging.
     Returns: `items` with systems that have pending updates (plus optional update details) and `meta`.
@@ -1046,6 +1056,8 @@ async def summarize_fleet_updates(
 ) -> Dict[str, Any]:
     """Summarize fleet update status.
 
+    When to use: Pick this tool for a fast, low-token fleet overview showing update counts per system. Never returns individual update items or CVEs.
+    When NOT to use: If you need per-system update details or CVE items across the fleet, use `check_all_systems_for_updates(include_updates=True)`. If checking a single system, use `summarize_system_updates`.
     Inputs: optional `system_limit`, `system_offset`, `advisory_types`.
     `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
     `system_limit` is capped at 200.
@@ -1183,7 +1195,9 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
 async def schedule_specific_update(system_identifier: str, errata_id: int, ctx: Context) -> str:
     """Schedule one specific update for one system.
 
-    Inputs: `system_identifier` (`system_name` or `system_id`), `errata_id`.
+    Inputs:
+    - `system_identifier`: System name or numeric system ID.
+    - `errata_id`: The integer ID of the update to schedule. Corresponds to the `update_id` field returned in each update item by `get_system_updates` or `query_system_updates`.
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
     Returns: scheduled action URL or error text.
     """
@@ -1854,8 +1868,9 @@ async def _list_activation_keys(token: str, ctx: Context) -> List[Dict[str, str]
 async def get_unscheduled_errata(system_id: str, ctx: Context) -> List[Dict[str, Any]]:
     """List unscheduled errata for one system.
 
-    Inputs: `system_id`.
-    Provide `system_id` as a numeric string.
+    When to use: Pick this tool only when the user explicitly asks for raw unscheduled errata/patches for a system by numeric `system_id`.
+    When NOT to use: For standard update checks, prefer `get_system_updates` or `query_system_updates`, which differentiate between 'Pending' (unscheduled) and 'Queued' (already scheduled) errata.
+    Inputs: `system_id` (numeric string).
     Returns: errata list for that system.
     """
     log_string = f"Getting list of unscheduled errata for system {system_id}"
