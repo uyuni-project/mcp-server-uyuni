@@ -895,11 +895,13 @@ async def check_all_systems_for_updates(
     system_limit: int = 25,
     system_offset: int = 0,
     updates_per_system: int = 10,
+    advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
     """Check all active systems for pending updates.
 
-    Inputs: optional `include_updates`, `include_cves`, `system_limit`, `system_offset`, `updates_per_system`.
+    Inputs: optional `include_updates`, `include_cves`, `system_limit`, `system_offset`, `updates_per_system`, `advisory_types`.
     Best for fleet scan; set `include_updates=true` to include per-system update items.
+    `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
     `system_limit` is capped at 200 for response paging.
     Returns: `items` with systems that have pending updates (plus optional update details) and `meta`.
     """
@@ -916,6 +918,7 @@ async def check_all_systems_for_updates(
         system_limit=system_limit,
         system_offset=system_offset,
         updates_per_system=updates_per_system,
+        advisory_types=advisory_types,
     )
 
 async def _check_all_systems_for_updates(
@@ -926,6 +929,7 @@ async def _check_all_systems_for_updates(
     system_limit: int = 25,
     system_offset: int = 0,
     updates_per_system: int = 10,
+    advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
     """Scan active systems and return a paged list of systems with pending updates."""
     normalized_limit, normalized_offset = normalize_pagination(
@@ -942,9 +946,15 @@ async def _check_all_systems_for_updates(
         msg = "No active systems found."
         logger.warning(msg)
         await ctx.warning(msg)
+        empty_meta = build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset)
+        empty_meta['include_updates'] = include_updates
+        empty_meta['include_cves'] = include_cves
+        empty_meta['updates_per_system'] = updates_per_system if include_updates else 0
+        empty_meta['filters'] = {
+            'advisory_types': advisory_types or [],
+        }
         return {
             'items': [],
-            'meta': build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset)
         }
 
     paged_active_systems, active_scan_meta = paginate_items(
@@ -974,6 +984,7 @@ async def _check_all_systems_for_updates(
             include_cves=include_cves,
             limit=updates_per_system if include_updates else 0,
             offset=0,
+            advisory_types=advisory_types,
             counts_only=not include_updates,
         )
 
@@ -1005,6 +1016,9 @@ async def _check_all_systems_for_updates(
     meta['include_updates'] = include_updates
     meta['include_cves'] = include_cves
     meta['updates_per_system'] = updates_per_system if include_updates else 0
+    meta['filters'] = {
+        'advisory_types': advisory_types or [],
+    }
     return {
         'items': systems_with_updates,
         'meta': meta
@@ -1016,10 +1030,12 @@ async def summarize_fleet_updates(
     ctx: Context,
     system_limit: int = 25,
     system_offset: int = 0,
+    advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
     """Summarize fleet update status.
 
-    Inputs: optional `system_limit`, `system_offset`.
+    Inputs: optional `system_limit`, `system_offset`, `advisory_types`.
+    `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
     `system_limit` is capped at 200.
     Returns: paged list of systems with update counts in `items` and `meta`.
     """
@@ -1036,6 +1052,7 @@ async def summarize_fleet_updates(
         system_limit=system_limit,
         system_offset=system_offset,
         updates_per_system=0,
+        advisory_types=advisory_types,
     )
 
 @write_tool()
