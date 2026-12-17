@@ -726,6 +726,26 @@ async def test_list_systems_needing_update_for_cve(mock_uyuni, mock_ctx):
     assert result['meta']['filters']['cve_identifier'] == cve
 
 @pytest.mark.asyncio
+async def test_list_systems_needing_update_for_cve_invalid_format(mock_ctx):
+    with pytest.raises(ValueError, match="Invalid CVE identifier"):
+        await server._list_systems_needing_update_for_cve("CVE-000-0000", "mock_token", mock_ctx)
+
+@pytest.mark.asyncio
+async def test_list_systems_needing_update_for_cve_no_errata(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    cve = "CVE-0000-0000"
+
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/errata/findByCve").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+
+    result = await server._list_systems_needing_update_for_cve(cve, "mock_token", mock_ctx)
+
+    assert result["items"] == []
+    assert result["meta"]["status"] == "no_errata_found"
+    assert result["meta"]["filters"]["cve_identifier"] == cve
+
+@pytest.mark.asyncio
 async def test_list_systems_needing_reboot(mock_uyuni, mock_ctx):
     base_url = server.CONFIG["UYUNI_SERVER"]
 
