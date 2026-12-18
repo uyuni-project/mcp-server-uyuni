@@ -1,0 +1,88 @@
+[
+  {
+    "id": "TC-GRP-001",
+    "prompt": "List all system groups in {product_name}.",
+    "expected_output": "Returns a list of system groups, including 'test-group-foo'.",
+    "expected_tools": [
+      {
+        "name": "list_system_groups"
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output contains a list of system groups.",
+        "Verify that 'test-group-foo' is present in the list of groups."
+      ]
+    }
+  },
+  {
+    "id": "TC-GRP-002",
+    "prompt": "Add systems '{suse_minion_name}' and '{rhlike_minion_name}' to system group 'test-group-foo'.",
+    "expected_output": "Returns a confirmation that 2 systems were successfully added to group 'test-group-foo'.",
+    "expected_tools": [
+      {
+        "name": "add_systems_to_group",
+        "arguments": {
+          "group_name": "test-group-foo",
+          "system_identifiers": [
+            "{suse_minion_name}",
+            "{rhlike_minion_name}"
+          ]
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output confirms that systems were added to group 'test-group-foo'.",
+        "Verify that {suse_minion_name} and {rhlike_minion_name} are mentioned as added."
+      ]
+    }
+  },
+  {
+    "id": "TC-GRP-003",
+    "prompt": "List the systems in system group 'test-group-foo'.",
+    "expected_output": "Returns the systems belonging to group 'test-group-foo', including {suse_minion_name} and {rhlike_minion_name}.",
+    "expected_tools": [
+      {
+        "name": "list_group_systems",
+        "arguments": {
+          "group_name": "test-group-foo"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output contains the systems belonging to group 'test-group-foo'.",
+        "Verify that both {suse_minion_name} and {rhlike_minion_name} are listed as members of the group."
+      ]
+    }
+  },
+  {
+    "id": "TC-GRP-004",
+    "prompt": "Remove system '{rhlike_minion_name}' from group 'test-group-foo' and verify the remaining systems in the group.",
+    "expected_output": "Confirms that {rhlike_minion_name} was removed from group 'test-group-foo' and that {suse_minion_name} remains in the group.",
+    "expected_tools": [
+      {
+        "name": "remove_systems_from_group",
+        "arguments": {
+          "group_name": "test-group-foo",
+          "system_identifiers": [
+            "{rhlike_minion_name}"
+          ]
+        }
+      },
+      {
+        "name": "list_group_systems",
+        "arguments": {
+          "group_name": "test-group-foo"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output confirms that {rhlike_minion_name} was removed from group 'test-group-foo'.",
+        "Verify that the remaining members of 'test-group-foo' are shown and {suse_minion_name} is still present while {rhlike_minion_name} is no longer in the group."
+      ]
+    }
+  }
+]

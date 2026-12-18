@@ -97,5 +97,62 @@
         "If the description is included, verify it is 'Test Group Description'."
       ]
     }
+  },
+  {
+    "id": "TC-SYS-008",
+    "prompt": "Find any systems with IP address {proxy_ip}.",
+    "expected_output": "Returns system '{proxy_name}' with ID {proxy_id} matching IP {proxy_ip}.",
+    "expected_tools": [
+      {
+        "name": "find_systems_by_ip",
+        "arguments": {
+          "ip_address": "{proxy_ip}"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output identifies system '{proxy_name}'.",
+        "Verify that the system ID {proxy_id} is present in the output."
+      ]
+    }
+  },
+  {
+    "id": "TC-SYS-009",
+    "prompt": "Find all systems with 'minion' in their hostname.",
+    "expected_output": "The response must list the matching systems: {deblike_minion_name}, {rhlike_minion_name}, {suse_minion_name}, and {suse_ssh_minion_name}.",
+    "expected_tools": [
+      {
+        "name": "find_systems_by_name",
+        "arguments": {
+          "name": "minion"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output lists systems matching the search term 'minion'.",
+        "Verify that {deblike_minion_name}, {rhlike_minion_name}, {suse_minion_name}, and {suse_ssh_minion_name} are all included in the results."
+      ]
+    }
+  },
+  {
+    "id": "TC-SYS-010",
+    "prompt": "Show me network details and installed products for system '{suse_minion_name}'.",
+    "expected_output": "Returns network details (such as hostname or IP) and installed base products for system '{suse_minion_name}'.",
+    "expected_tools": [
+      {
+        "name": "get_system_details",
+        "arguments": {
+          "system_identifier": "{suse_minion_name}"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output provides network information (such as hostname or IP address) for '{suse_minion_name}'.",
+        "Verify that the output mentions installed products or OS details for '{suse_minion_name}'."
+      ]
+    }
   }
 ]
