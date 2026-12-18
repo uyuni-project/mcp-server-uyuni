@@ -2,32 +2,48 @@
   {
     "id": "TC-UPD-001",
     "prompt": "List any updates for system ID {rhlike_minion_id}.",
-    "expected_output": "The response must contain a list of pending updates for system {rhlike_minion_id} OR state that there are no pending updates.",
+    "expected_output": "The response must contain a list of pending updates for system {rhlike_minion_id}.",
+    "expected_tools": [
+      {
+        "name": "get_system_updates",
+        "arguments": {
+          "system_identifier": "{rhlike_minion_id}"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the actual output discusses updates for the system ID mentioned in the expected output.",
-        "Verify that the output either provides a list of pending updates OR explicitly states that there are no pending updates."
+        "Verify that the output provides a list of pending updates."
       ]
     }
   },
   {
     "id": "TC-UPD-002",
     "prompt": "List any updates for '{rhlike_minion_name}'.",
-    "expected_output": "The response must contain a list of pending updates for system '{rhlike_minion_name}' OR state that there are no pending updates.",
+    "expected_output": "The response must contain a list of pending updates for system '{rhlike_minion_name}'.",
+    "expected_tools": [
+      {
+        "name": "get_system_updates",
+        "arguments": {
+          "system_identifier": "{rhlike_minion_name}"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the actual output discusses updates for the system name mentioned in the expected output.",
-        "Verify that the output either provides a list of pending updates OR explicitly states that there are no pending updates."
+        "Verify that the output provides a list of pending updates."
       ]
     }
   },
   {
     "id": "TC-UPD-003",
-    "prompt": "Schedule applying the update with highest errata id (eid) (Update ID) from that list for system id {rhlike_minion_id}.",
+    "prompt": "Schedule applying only the update with the highest update ID for system {rhlike_minion_id}.",
     "expected_output": "The response should schedule applying the selected update for system {rhlike_minion_id}.",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the output identifies the update with the highest errata ID from the previously listed updates, or clearly indicates it will look up and select the highest errata ID update for system {rhlike_minion_id}.",
+        "Check if the output identifies the update with the highest errata ID or update ID for system {rhlike_minion_id}.",
         "Verify that the output confirms scheduling has been performed.",
         "If no suitable updates are available, verify that the output explicitly states that no applicable updates were found for system {rhlike_minion_id}."
       ]
@@ -59,21 +75,40 @@
   {
     "id": "TC-UPD-006",
     "prompt": "Are there any security updates for my systems?",
-    "expected_output": "The response must contain a list of systems that have pending security updates OR state that there are no pending security updates.",
+    "expected_output": "The response must contain a list of systems that have pending security updates.",
+    "expected_tools": [
+      {
+        "name": "check_all_systems_for_updates",
+        "arguments": {
+          "advisory_types": [
+            "Security Advisory"
+          ]
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the output lists systems with pending security updates.",
-        "If no security updates are found, verify the output explicitly states that."
+        "Verify that the output identifies which systems require security updates."
       ]
     }
   },
   {
     "id": "TC-UPD-007",
-    "prompt": "Schedule applying the update with update id 2059 for system id {proxy_id}.",
-    "expected_output": "Update (errata ID: 2059) successfully scheduled for system {proxy_id}. Action URL: ...'",
+    "prompt": "Schedule applying the update with update id {proxy_errata_id} for system id {proxy_id}.",
+    "expected_output": "Update (errata ID: {proxy_errata_id}) successfully scheduled for system {proxy_id}. Action URL: ...'",
+    "expected_tools": [
+      {
+        "name": "schedule_specific_update",
+        "arguments": {
+          "system_identifier": "{proxy_id}",
+          "errata_id": "{proxy_errata_id}"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
-        "Check if the output indicates that update 2059 has been successfully scheduled for system {proxy_id}.",
+        "Check if the output indicates that update {proxy_errata_id} has been successfully scheduled for system {proxy_id}.",
         "Look for a success message or a URL pointing to the scheduled action."
       ]
     }
