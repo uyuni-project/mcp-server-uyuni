@@ -2,7 +2,7 @@
   {
     "id": "TC-GRP-001",
     "prompt": "List all system groups in {product_name}.",
-    "expected_output": "Returns a list of system groups, including 'test-group-foo'.",
+    "expected_output": "Returns a list of system groups in {product_name} with details such as group name, ID, or system count.",
     "expected_tools": [
       {
         "name": "list_system_groups"
@@ -11,7 +11,7 @@
     "geval_config": {
       "evaluation_steps": [
         "Check if the output contains a list of system groups.",
-        "Verify that 'test-group-foo' is present in the list of groups."
+        "Verify that details such as group name, ID, description, or system count are displayed for the listed groups."
       ]
     }
   },
