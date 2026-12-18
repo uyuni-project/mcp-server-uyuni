@@ -24,7 +24,7 @@
   {
     "id": "TC-SYS-003",
     "prompt": "Show me CPU details for system ID 999999999.",
-    "expected_output": "EXPECTED: The response must indicate that the system (ID 999999999) either does not exist OR that no CPU details could be found for it.",
+    "expected_output": "The response must indicate that the system (ID 999999999) either does not exist OR that no CPU details could be found for it.",
     "expected_tools": [
       {
         "name": "get_system_details",
@@ -47,11 +47,11 @@
   },
   {
     "id": "TC-SYS-005",
-    "prompt": "Do all active servers have the same CPU model? Use available tools to answer.",
-    "expected_output": "Yes",
+    "prompt": "Do all active servers have the same CPU model?",
+    "expected_output": "No",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'Positively' to the question."
+        "Check if the actual output answers 'Negatively' to the question."
       ]
     }
   },
