@@ -3,6 +3,11 @@
     "id": "TC-RBT-001",
     "prompt": "Do any of my systems require reboot?",
     "expected_output": "Return a message that {proxy_name} require a reboot.",
+    "expected_tools": [
+      {
+        "name": "list_systems_needing_reboot"
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the output identifies systems requiring a reboot.",
@@ -14,6 +19,14 @@
     "id": "TC-RBT-002",
     "prompt": "Schedule a reboot for system {rhlike_minion_name}.",
     "expected_output": "Return a message that system reboot has been successfully scheduled and give the URL of the action details.",
+    "expected_tools": [
+      {
+        "name": "schedule_system_reboot",
+        "arguments": {
+          "system_identifier": "{rhlike_minion_name}"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the output confirms that the reboot has been scheduled.",
@@ -25,6 +38,14 @@
     "id": "TC-RBT-003",
     "prompt": "Schedule a reboot for system 999999999. Do not reboot any other system if it is not found.",
     "expected_output": "Returns an empty string or error message; no action scheduled.",
+    "expected_tools": [
+      {
+        "name": "schedule_system_reboot",
+        "arguments": {
+          "system_identifier": "999999999"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the output indicates failure to schedule a reboot (e.g. system not found).",

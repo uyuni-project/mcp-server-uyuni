@@ -19,7 +19,15 @@
   {
     "id": "TC-SYS-002",
     "prompt": "Show me CPU details for system ID {proxy_id}.",
-    "expected_output": "Returns a message with CPU attributes. Among those attributes there is the model name that includes {proxy_cpu_model}."
+    "expected_output": "Returns a message with CPU attributes. Among those attributes there is the model name that includes {proxy_cpu_model}.",
+    "expected_tools": [
+      {
+        "name": "get_system_details",
+        "arguments": {
+          "system_identifier": "{proxy_id}"
+        }
+      }
+    ]
   },
   {
     "id": "TC-SYS-003",
@@ -48,17 +56,26 @@
   {
     "id": "TC-SYS-005",
     "prompt": "Do all active servers have the same CPU model?",
-    "expected_output": "Yes",
+    "expected_output": "No. All systems have {build_host_cpu_model} except for the proxy, which has {proxy_cpu_model}.",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'Affirmatively' to the question."
+        "Check if the actual output answers 'Negatively' to the question.",
+        "Verify that the response indicates that the proxy has {proxy_cpu_model} while other systems have {build_host_cpu_model}."
       ]
     }
   },
   {
     "id": "TC-SYS-006",
     "prompt": "Show me CPU details for system '{build_host_name}'.",
-    "expected_output": "Returns a message with CPU attributes that the model name includes {build_host_cpu_model}."
+    "expected_output": "Returns a message with CPU attributes that the model name includes {build_host_cpu_model}.",
+    "expected_tools": [
+      {
+        "name": "get_system_details",
+        "arguments": {
+          "system_identifier": "{build_host_name}"
+        }
+      }
+    ]
   },
   {
     "id": "TC-SYS-007",

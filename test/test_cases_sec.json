@@ -3,6 +3,14 @@
     "id": "TC-SEC-001",
     "prompt": "list systems affected by CVE-1999-9999",
     "expected_output": "Return a message stating that the systems affected by CVE-1999-9999 are {rhlike_minion_name}, {suse_minion_name} and {deblike_minion_name}.",
+    "expected_tools": [
+      {
+        "name": "list_systems_needing_update_for_cve",
+        "arguments": {
+          "cve_identifier": "CVE-1999-9999"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the output lists systems affected by CVE-1999-9999.",
@@ -14,6 +22,14 @@
     "id": "TC-SEC-002",
     "prompt": "Are any systems vulnerable to CVE-XYZ-INVALID?",
     "expected_output": "Returns a message stating that cve is invalid.",
+    "expected_tools": [
+      {
+        "name": "list_systems_needing_update_for_cve",
+        "arguments": {
+          "cve_identifier": "CVE-XYZ-INVALID"
+        }
+      }
+    ],
     "geval_config": {
       "evaluation_steps": [
         "Check if the output states that the CVE is invalid.",
