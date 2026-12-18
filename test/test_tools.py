@@ -1092,3 +1092,168 @@ def test_get_public_base_url_rewrites_wildcard_bind_host():
     }
 
     assert server._get_public_base_url(config) == "http://127.0.0.1:8000"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["decline", "cancel"])
+@pytest.mark.parametrize(
+    "tool_func,args,kwargs",
+    [
+        (server._schedule_system_reboot, ("1001", "mock_token"), {}),
+        (server._remove_system, ("1001",), {"token": "mock_token"}),
+        (server._schedule_pending_updates_to_system, ("1001", "mock_token"), {}),
+        (server._schedule_specific_update, ("1001", 501), {"token": "mock_token"}),
+        (server._cancel_action, (12345, "mock_token"), {}),
+        (server._create_system_group, ("new-group", "mock_token"), {}),
+        (server._manage_group_systems, ("my-group", ["1001"], True), {}),
+        (server._manage_group_systems, ("my-group", ["1001"], False), {}),
+    ],
+)
+async def test_mutating_tools_abort_when_approval_not_accepted(mock_uyuni, mock_ctx, action, tool_func, args, kwargs):
+    mock_ctx.session.check_client_capability.return_value = True
+    mock_ctx.elicit = AsyncMock(return_value=MagicMock(action=action, data={"approve": False}))
+
+    result = await tool_func(*args, ctx=mock_ctx, **kwargs)
+
+    assert result == "Operation cancelled."
+    assert len(mock_uyuni.calls) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["decline", "cancel"])
+async def test_add_system_approval_declined(mock_uyuni, mock_ctx, action):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    mock_ctx.session.check_client_capability.return_value = True
+    mock_ctx.elicit = AsyncMock(return_value=MagicMock(action=action, data={"approve": False}))
+
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+    bootstrap_route = mock_uyuni.post(f"{base_url}/rhn/manager/api/system/bootstrapWithPrivateSshKey").mock(
+        return_value=Response(200, json={"success": True, "result": 1})
+    )
+
+    result = await server._add_system("new-system", "mock_token", mock_ctx, activation_key="1-KEY")
+    assert result == "Operation cancelled."
+    assert not bootstrap_route.called
+
+
+@pytest.mark.asyncio
+async def test_add_system_activation_key_elicitation_accept(mock_uyuni, mock_ctx, monkeypatch):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    monkeypatch.setenv("UYUNI_SSH_PRIV_KEY", "secret_key")
+    mock_ctx.session.check_client_capability.return_value = True
+
+    mock_ctx.elicit = AsyncMock(
+        side_effect=[
+            MagicMock(action="accept", data=MagicMock(activation_key="1-ELICITED-KEY")),
+            MagicMock(action="accept", data={"approve": True}),
+        ]
+    )
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+    route_bootstrap = mock_uyuni.post(f"{base_url}/rhn/manager/api/system/bootstrapWithPrivateSshKey").mock(
+        return_value=Response(200, json={"success": True, "result": 1})
+    )
+
+    result = await server._add_system("new-system", "mock_token", mock_ctx, activation_key="")
+    assert "successfully scheduled" in result
+    assert route_bootstrap.called
+    payload = json.loads(route_bootstrap.calls.last.request.content)
+    assert payload["activationKey"] == "1-ELICITED-KEY"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "action,expected_msg",
+    [
+        ("decline", "System addition declined because no activation key was provided."),
+        ("cancel", "System addition cancelled."),
+    ],
+)
+async def test_add_system_activation_key_elicitation_abort(mock_ctx, action, expected_msg):
+    mock_ctx.session.check_client_capability.return_value = True
+    mock_ctx.elicit = AsyncMock(return_value=MagicMock(action=action, data=None))
+
+    result = await server._add_system("new-system", "mock_token", mock_ctx, activation_key="")
+    assert result == expected_msg
+
+
+@pytest.mark.asyncio
+async def test_add_system_activation_key_fallback_when_elicitation_unsupported(mock_ctx):
+    mock_ctx.session.check_client_capability.return_value = False
+    result = await server._add_system("new-system", "mock_token", mock_ctx, activation_key="")
+    assert result == "You need to provide an activation key."
+
+
+@pytest.mark.asyncio
+async def test_add_system_empty_ssh_key(mock_uyuni, mock_ctx, monkeypatch):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    monkeypatch.setenv("UYUNI_SSH_PRIV_KEY", "")
+
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+
+    result = await server._add_system("new-system", "mock_token", mock_ctx, activation_key="key")
+    assert "UYUNI_SSH_PRIV_KEY environment variable is not set" in result
+
+
+def test_write_tool_disabled_does_not_call_mcp_tool(monkeypatch):
+    monkeypatch.setitem(server.CONFIG, "UYUNI_MCP_WRITE_TOOLS_ENABLED", False)
+
+    mock_tool_factory = MagicMock()
+    with patch.object(server.mcp, "tool", mock_tool_factory):
+        def dummy_write_func():
+            pass
+
+        decorated = server.write_tool(description="Test tool")(dummy_write_func)
+        assert decorated is dummy_write_func
+        mock_tool_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "auth_header,expected_token",
+    [
+        ("Bearer my-valid-token", "my-valid-token"),
+        ("Bearer   token-with-extra-spaces", "token-with-extra-spaces"),
+        ("bearer lowercase-scheme", None),
+        ("Bearer", None),
+        ("Bearer token extra-part", None),
+        ("Basic dXNlcjpwYXNz", None),
+        ("", None),
+    ],
+)
+async def test_auth_middleware_header_parsing(auth_header, expected_token):
+    middleware = server.AuthTokenMiddleware()
+
+    mock_fastmcp_ctx = MagicMock()
+    mock_fastmcp_ctx.request_context.request.headers = (
+        {"authorization": auth_header} if auth_header is not None else {}
+    )
+    mock_fastmcp_ctx.set_state = AsyncMock()
+
+    mock_ctx = MagicMock(fastmcp_context=mock_fastmcp_ctx)
+
+    async def call_next(ctx):
+        return "call_next_result"
+
+    res = await middleware.on_call_tool(mock_ctx, call_next)
+
+    mock_fastmcp_ctx.set_state.assert_awaited_once_with("token", expected_token)
+    assert res == "call_next_result"
+
+
+@pytest.mark.asyncio
+async def test_extract_token_variations(mock_ctx):
+    mock_ctx.get_state.return_value = "token-from-state"
+    assert await server.extract_token(mock_ctx) == "token-from-state"
+
+    assert await server.extract_token(mock_ctx, token="explicit-token") == "explicit-token"
+
+    async def async_token():
+        return "async-resolved-token"
+
+    assert await server.extract_token(mock_ctx, token=async_token()) == "async-resolved-token"
