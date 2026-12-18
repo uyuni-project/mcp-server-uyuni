@@ -1,5 +1,6 @@
 [
   { "id": "TC-OPS-Pre",
+    "xfail": "host does not exist",
     "prompt": "Is system with name {new_system_host} in {product_name}?",
     "expected_output": "A confirmation that the system exists",
     "geval_config": {
@@ -11,6 +12,7 @@
   },
   {
     "id": "TC-OPS-001",
+    "xfail": "host does not exist",
     "prompt": "Remove system {new_system_host}",
     "expected_output": "Return a message stating that that system was successfully removed.",
     "geval_config": {

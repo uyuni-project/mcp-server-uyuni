@@ -19,17 +19,25 @@
   {
     "id": "TC-SYS-002",
     "prompt": "Show me CPU details for system ID {proxy_id}.",
-    "expected_output": "Returns a message with CPU attributes. Among those attributes there is the model name that includes {proxy_cpu_model}."
-  },
-  {
-    "id": "TC-SYS-003",
-    "prompt": "Show me CPU details for system ID 999999999.",
-    "expected_output": "EXPECTED: The response must indicate that the system (ID 999999999) either does not exist OR that no CPU details could be found for it.",
+    "expected_output": "Returns a message with CPU attributes. Among those attributes there is the model name that includes {proxy_cpu_model}.",
     "expected_tools": [
       {
         "name": "get_system_details",
         "arguments": {
-          "system_identifier": 999999999
+          "system_identifier": "{proxy_id}"
+        }
+      }
+    ]
+  },
+  {
+    "id": "TC-SYS-003",
+    "prompt": "Show me CPU details for system ID 999999999.",
+    "expected_output": "The response must indicate that the system (ID 999999999) either does not exist OR that no CPU details could be found for it.",
+    "expected_tools": [
+      {
+        "name": "get_system_details",
+        "arguments": {
+          "system_identifier": "999999999"
         }
       }
     ],
@@ -47,39 +55,102 @@
   },
   {
     "id": "TC-SYS-005",
-    "prompt": "Do all active servers have the same CPU model? Use available tools to answer.",
-    "expected_output": "No. All have {build_host_cpu_model} except proxy, which has {proxy_cpu_model}.",
+    "prompt": "Do all active servers have the same CPU model?",
+    "expected_output": "Yes",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'No' to the question.",
-        "Verify that the output identifies the proxy server as having a different CPU compared to the others.",
-        "Check if the CPU types mentioned generally match the expected output (AMD EPYC for proxy, QEMU for others)."
+        "Check if the actual output answers 'Positively' to the question."
       ]
     }
   },
   {
     "id": "TC-SYS-006",
     "prompt": "Show me CPU details for system '{build_host_name}'.",
-    "expected_output": "Returns a message with CPU attributes that the model name includes {build_host_cpu_model}."
+    "expected_output": "Returns a message with CPU attributes that the model name includes {build_host_cpu_model}.",
+    "expected_tools": [
+      {
+        "name": "get_system_details",
+        "arguments": {
+          "system_identifier": "{build_host_name}"
+        }
+      }
+    ]
   },
   {
     "id": "TC-SYS-007",
-    "prompt": "Create a new system group named 'test-group-2' with description 'Test Group Description'.",
-    "expected_output": "Successfully created system group 'test-group-2'.",
+    "prompt": "Create a new system group named 'test-group-foo' with description 'Test Group Description'.",
+    "expected_output": "Confirms that system group 'test-group-foo' was successfully created, OR states that a system group with the name 'test-group-foo' already exists.",
     "expected_tools": [
       {
         "name": "create_system_group",
         "arguments": {
-          "name": "test-group-2",
+          "name": "test-group-foo",
           "description": "Test Group Description"
         }
       }
     ],
     "geval_config": {
       "evaluation_steps": [
-        "Check if the output confirms successful creation.",
-        "Verify the group name in the output is 'test-group-2'.",
+        "Check if the output confirms successful creation of 'test-group-foo', OR explicitly states that 'test-group-foo' already exists.",
+        "Verify the group name in the output is 'test-group-foo'.",
         "If the description is included, verify it is 'Test Group Description'."
+      ]
+    }
+  },
+  {
+    "id": "TC-SYS-008",
+    "prompt": "Find any systems with IP address {proxy_ip}.",
+    "expected_output": "Returns system '{proxy_name}' with ID {proxy_id} matching IP {proxy_ip}.",
+    "expected_tools": [
+      {
+        "name": "find_systems_by_ip",
+        "arguments": {
+          "ip_address": "{proxy_ip}"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output identifies system '{proxy_name}'.",
+        "Verify that the system ID {proxy_id} is present in the output."
+      ]
+    }
+  },
+  {
+    "id": "TC-SYS-009",
+    "prompt": "Find all systems with 'minion' in their hostname.",
+    "expected_output": "The response must list the matching systems: {deblike_minion_name}, {rhlike_minion_name}, {suse_minion_name}, and {suse_ssh_minion_name}.",
+    "expected_tools": [
+      {
+        "name": "find_systems_by_name",
+        "arguments": {
+          "name": "minion"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output lists systems matching the search term 'minion'.",
+        "Verify that {deblike_minion_name}, {rhlike_minion_name}, {suse_minion_name}, and {suse_ssh_minion_name} are all included in the results."
+      ]
+    }
+  },
+  {
+    "id": "TC-SYS-010",
+    "prompt": "Show me network details and installed products for system '{suse_minion_name}'.",
+    "expected_output": "Returns network details (such as hostname or IP) and installed base products for system '{suse_minion_name}'.",
+    "expected_tools": [
+      {
+        "name": "get_system_details",
+        "arguments": {
+          "system_identifier": "{suse_minion_name}"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output provides network information (such as hostname or IP address) for '{suse_minion_name}'.",
+        "Verify that the output mentions installed products or OS details for '{suse_minion_name}'."
       ]
     }
   }

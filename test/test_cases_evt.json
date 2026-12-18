@@ -1,0 +1,66 @@
+[
+  {
+    "id": "TC-EVT-001",
+    "prompt": "Show the recent event history for system '{proxy_name}'.",
+    "expected_output": "Returns a list of recent events or actions for system '{proxy_name}'.",
+    "expected_tools": [
+      {
+        "name": "get_system_event_history",
+        "arguments": {
+          "system_identifier": "{proxy_name}"
+        }
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output contains the event history for system '{proxy_name}'.",
+        "Verify that events or past actions are listed with summaries or timestamps."
+      ]
+    }
+  },
+  {
+    "id": "TC-EVT-002",
+    "prompt": "Get the most recent event from the event history of system '{proxy_name}' and show its details.",
+    "expected_output": "Retrieves the event history for system '{proxy_name}' and displays detailed information for the most recent event.",
+    "expected_tools": [
+      {
+        "name": "get_system_event_history",
+        "arguments": {
+          "system_identifier": "{proxy_name}"
+        }
+      },
+      {
+        "name": "get_system_event_details"
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Check if the output retrieves event history for system '{proxy_name}'.",
+        "Verify that detailed event attributes (such as event ID, status, summary, or history type) are provided for the latest event."
+      ]
+    }
+  },
+  {
+    "id": "TC-EVT-003",
+    "prompt": "Do any systems vulnerable to CVE-1999-9999 currently require a reboot?",
+    "expected_output": "Identifies systems affected by CVE-1999-9999 ({rhlike_minion_name}, {suse_minion_name}, and {deblike_minion_name}) and checks their reboot status. If {rhlike_minion_name} is listed as requiring a reboot, confirms that it requires a reboot; otherwise, concludes that none of the vulnerable systems require a reboot.",
+    "expected_tools": [
+      {
+        "name": "list_systems_needing_update_for_cve",
+        "arguments": {
+          "cve_identifier": "CVE-1999-9999"
+        }
+      },
+      {
+        "name": "list_systems_needing_reboot"
+      }
+    ],
+    "geval_config": {
+      "evaluation_steps": [
+        "Verify that the model identifies the systems affected by CVE-1999-9999 ({rhlike_minion_name}, {suse_minion_name}, and {deblike_minion_name}).",
+        "Check that the reboot status of systems is checked.",
+        "Verify that the output correctly compares the vulnerable systems with those requiring a reboot: if {rhlike_minion_name} is listed as requiring a reboot, it identifies {rhlike_minion_name} as both vulnerable and needing a reboot; otherwise, it concludes none of the vulnerable systems require a reboot."
+      ]
+    }
+  }
+]

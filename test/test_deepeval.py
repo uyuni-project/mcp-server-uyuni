@@ -224,6 +224,14 @@ def test_uyuni_mcp_deepeval(test_case, record_property):
     expected_template = test_case.get("expected_output")
     test_id = test_case.get("id", "unknown")
 
+    if test_case.get("skip"):
+        skip_reason = test_case["skip"] if isinstance(test_case["skip"], str) else f"Skipped: {test_id}"
+        pytest.skip(skip_reason)
+
+    if test_case.get("xfail"):
+        xfail_reason = test_case["xfail"] if isinstance(test_case["xfail"], str) else f"Expected failure: {test_id}"
+        pytest.xfail(xfail_reason)
+
     if not prompt_template or not expected_template:
         pytest.skip(f"Skipping malformed test case: {test_id}")
 
@@ -286,8 +294,10 @@ def test_uyuni_mcp_deepeval(test_case, record_property):
         metrics.append(ToolCorrectnessMetric(model=geval_kwargs["model"]))
 
     if "mcp_use_criteria" in test_case:
-        mcp_use_metric = MCPUseMetric(
+        mcp_use_metric = GEval(
+            name = "MCP Tool Use",
             criteria=test_case["mcp_use_criteria"],
+            evaluation_params=[LLMTestCaseParams.INPUT, LLMTestCaseParams.ACTUAL_OUTPUT, LLMTestCaseParams.TOOLS_CALLED],
             model=geval_kwargs["model"]
         )
         metrics.append(mcp_use_metric)

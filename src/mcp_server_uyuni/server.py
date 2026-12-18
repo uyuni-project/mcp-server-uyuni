@@ -15,6 +15,7 @@
 import inspect
 import os
 import asyncio
+import re
 from typing import Any, List, Dict, Optional, Union, Coroutine
 import httpx
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from .uyuni_api import call as call_uyuni_api, login as uyuni_login, TIMEOUT_HAP
 from .config import CONFIG
 from .auth import AuthProvider
 from .errors import (
+    HTTPError,
     UnexpectedResponse,
     NotFoundError
 )
@@ -70,7 +72,13 @@ product = CONFIG["UYUNI_PRODUCT_NAME"] if CONFIG["UYUNI_PRODUCT_NAME"] else "Uyu
 mcp = FastMCP(
     "mcp-server-uyuni",
     auth=auth_provider,
-    instructions=f"MCP tools for {product}: manage mixed Linux systems, groups, patches/updates, and scheduled actions via API tools.",
+    instructions=(
+        f"MCP tools for {product}: manage mixed Linux systems, groups, patches/updates, and scheduled actions via API tools.\n\n"
+        "Operational Guidance:\n"
+        "- Prefer `system_id` over system names when known. If given a partial or ambiguous hostname, resolve it using `find_systems_by_name`. If multiple systems match, ask the user to choose one `system_id`.\n"
+        "- Always include the scheduled Action URL in your final response whenever a write tool returns one.\n"
+        "- When `add_system` (SSH bootstrap) times out, it is running asynchronously in the background on the server. Inform the user that the bootstrap process has started and advise them to verify registration using `list_systems` later."
+    ),
 )
 
 logger = get_logger(
@@ -271,56 +279,76 @@ async def _get_system_details(system_identifier: str, ctx: Context, token: str) 
             uuid_call,
             cpu_call,
             network_call,
-            products_call
+            products_call,
+            return_exceptions=True,
         )
 
         details_result, uuid_result, cpu_result, network_result, products_result = results
 
-    if isinstance(details_result, dict):
+    if isinstance(details_result, Exception):
+        logger.warning(f"Failed to fetch details for system {system_id}: {details_result}")
+        raise NotFoundError("System", system_identifier)
+
+    if isinstance(details_result, dict) and details_result:
+        if isinstance(uuid_result, Exception):
+            logger.warning(f"Failed to fetch UUID for system {system_id}: {uuid_result}")
+            uuid_val = None
+        else:
+            uuid_val = uuid_result
+
         # Only add the identifier if the API returned actual data
         system_details = {
-            "system_id": details_result["id"],
-            "system_name": details_result["profile_name"],
-            "last_boot": details_result["last_boot"],
-            "uuid": uuid_result
+            "system_id": details_result.get("id"),
+            "system_name": details_result.get("profile_name"),
+            "last_boot": details_result.get("last_boot"),
+            "uuid": uuid_val,
         }
 
         if isinstance(cpu_result, dict):
             cpu_details = {
-                "family": cpu_result["family"],
-                "mhz": cpu_result["mhz"],
-                "model": cpu_result["model"],
-                "vendor": cpu_result["vendor"],
-                "arch": cpu_result["arch"]
+                "family": cpu_result.get("family"),
+                "mhz": cpu_result.get("mhz"),
+                "model": cpu_result.get("model"),
+                "vendor": cpu_result.get("vendor"),
+                "arch": cpu_result.get("arch"),
             }
             system_details["cpu"] = cpu_details
+        elif isinstance(cpu_result, Exception):
+            logger.warning(f"Failed to fetch CPU information for system {system_id}: {cpu_result}")
         else:
             logger.error(f"Unexpected API response when getting CPU information for system {system_id}")
             logger.error(cpu_result)
 
         if isinstance(network_result, dict):
             network_details = {
-                "hostname": network_result["hostname"],
-                "ip": network_result["ip"],
-                "ip6": network_result["ip6"]
+                "hostname": network_result.get("hostname"),
+                "ip": network_result.get("ip"),
+                "ip6": network_result.get("ip6"),
             }
             system_details["network"] = network_details
+        elif isinstance(network_result, Exception):
+            logger.warning(f"Failed to fetch network information for system {system_id}: {network_result}")
         else:
             logger.error(f"Unexpected API response when getting network information for system {system_id}")
             logger.error(network_result)
 
         if isinstance(products_result, list):
-            base_product = [p["friendlyName"] for p in products_result if p["isBaseProduct"]]
+            base_product = [
+                p.get("friendlyName")
+                for p in products_result
+                if isinstance(p, dict) and p.get("isBaseProduct")
+            ]
             system_details["installed_products"] = base_product
+        elif isinstance(products_result, Exception):
+            logger.warning(f"Failed to fetch installed products for system {system_id}: {products_result}")
         else:
             logger.error(f"Unexpected API response when getting installed products for system {system_id}")
             logger.error(products_result)
 
         return system_details
     else:
-        logger.error(f"Unexpected API response when getting details for system {system_id}")
-        logger.error(details_result)
-    return {}
+        logger.warning(f"No details found for system {system_id}: {details_result}")
+        raise NotFoundError("System", system_identifier)
 
 @mcp.tool()
 async def get_system_event_history(system_identifier: str, ctx: Context, offset: int = 0, limit: int = 10, earliest_date: Optional[str] = None):
@@ -528,7 +556,7 @@ async def _resolve_system_id(system_identifier: str, ctx: Context, token: str) -
     """
     token = await extract_token(ctx, token)
 
-    id_str = str(system_identifier)
+    id_str = str(system_identifier).strip()
     if id_str.isdigit():
         return id_str
 
@@ -616,12 +644,12 @@ async def _fetch_cves_for_erratum(client: httpx.AsyncClient, advisory_name: str,
 async def get_system_updates(system_identifier: str, ctx: Context) -> Dict[str, Any]:
     """Get pending updates for one system.
 
+    When to use: Pick this tool when the user asks for the pending updates of a single specific system and wants the list of updates in a compact view (omits CVEs to minimize tokens).
+    When NOT to use: If only update counts/statistics are needed, pick `summarize_system_updates`. If CVEs, advisory type filtering, or pagination are required, pick `query_system_updates`. For fleet-wide checks, pick `check_all_systems_for_updates` or `summarize_fleet_updates`.
     Inputs: `system_identifier` (`system_name` or `system_id`; prefer `system_id`).
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
-    Best for compact default update view.
-    Returns: compact update list plus counts and `meta`.
-    Default behavior omits CVEs for lower token usage.
-    For pagination and CVE expansion, use `query_system_updates`.
+    Returns: compact update list (`update_id`, `advisory_name`, `advisory_type`, `advisory_synopsis`, `application_status`), counts, and `meta`.
+    Note: Each item contains `update_id`, which can be passed to `schedule_specific_update` as `errata_id`.
     """
 
     log_string = f"Checking pending updates for system {system_identifier}"
@@ -681,10 +709,21 @@ async def _get_system_updates(
             perform_login=False
         )
 
-        results = await asyncio.gather(
-            relevant_errata_call,
-            unscheduled_errata_call
-        )
+        try:
+            results = await asyncio.gather(
+                relevant_errata_call,
+                unscheduled_errata_call
+            )
+        except UnexpectedResponse as e:
+            err_msg = str(e.response or "").lower()
+            if any(term in err_msg for term in ("not found", "invalid", "does not exist", "no such system")):
+                raise NotFoundError("System", system_identifier) from e
+            raise
+        except HTTPError as e:
+            if e.status_code == 404:
+                raise NotFoundError("System", system_identifier) from e
+            raise
+
         relevant_updates_list, unscheduled_updates_list = results
 
         if not isinstance(relevant_updates_list, list):
@@ -801,11 +840,12 @@ async def summarize_system_updates(
 ) -> Dict[str, Any]:
     """Summarize pending updates for one system.
 
+    When to use: Pick this tool when the user only wants update counts or statistics (total, pending, queued) for a single system without listing individual update items (lowest token usage).
+    When NOT to use: If the user needs to inspect the actual list of updates or errata, pick `get_system_updates` or `query_system_updates`.
     Inputs: `system_identifier` (`system_name` or `system_id`); optional `advisory_types`.
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
-    Best for counts only.
     `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
-    Returns: update counts and `meta`.
+    Returns: update counts (`update_count`, `pending_update_count`, `queued_update_count`) and `meta`.
     """
     log_string = f"Getting update summary for system {system_identifier}"
     logger.info(log_string)
@@ -842,14 +882,15 @@ async def query_system_updates(
     include_cves: bool = False,
     advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
-    """Query pending updates for one system.
+    """Query pending updates for one system with pagination, filtering, or CVE expansion.
 
+    When to use: Pick this tool when inspecting updates for a single system that requires pagination, CVE expansion (`include_cves=True`), or filtering by `advisory_types` (e.g., only security updates).
+    When NOT to use: For a simple compact list without CVEs, prefer `get_system_updates`. For counts only without items, prefer `summarize_system_updates`.
     Inputs: `system_identifier` (`system_name` or `system_id`); optional `limit`, `offset`, `include_cves`, `advisory_types`.
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
-    Best for pagination and optional CVE expansion.
-    Pagination behavior: `limit <= 0` returns no items (counts still available);
-    positive `limit` is capped at 200.
+    Pagination behavior: `limit <= 0` returns no items (counts still available); positive `limit` is capped at 200.
     Returns: `updates` with pending updates for the system and `meta`.
+    Note: Each item in `updates` contains `update_id`, which can be passed to `schedule_specific_update` as `errata_id`.
     """
     log_string = f"Querying system updates for system {system_identifier}"
     logger.info(log_string)
@@ -874,11 +915,15 @@ async def check_all_systems_for_updates(
     system_limit: int = 25,
     system_offset: int = 0,
     updates_per_system: int = 10,
+    advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
     """Check all active systems for pending updates.
 
-    Inputs: optional `include_updates`, `include_cves`, `system_limit`, `system_offset`, `updates_per_system`.
-    Best for fleet scan; set `include_updates=true` to include per-system update items.
+    When to use: Pick this tool to scan the fleet when you need to find which systems have pending updates, filter fleet updates by advisory type (e.g., "which systems need security updates?"), or inspect per-system update items (`include_updates=True`).
+    When NOT to use: If the user only needs high-level update counts per system across the fleet without update details, prefer `summarize_fleet_updates`. If checking a single system, prefer `get_system_updates` or `summarize_system_updates`.
+    Inputs: optional `include_updates`, `include_cves`, `system_limit`, `system_offset`, `updates_per_system`, `advisory_types`.
+    Set `include_updates=true` to include per-system update items.
+    `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
     `system_limit` is capped at 200 for response paging.
     Returns: `items` with systems that have pending updates (plus optional update details) and `meta`.
     """
@@ -895,6 +940,7 @@ async def check_all_systems_for_updates(
         system_limit=system_limit,
         system_offset=system_offset,
         updates_per_system=updates_per_system,
+        advisory_types=advisory_types,
     )
 
 async def _check_all_systems_for_updates(
@@ -905,6 +951,7 @@ async def _check_all_systems_for_updates(
     system_limit: int = 25,
     system_offset: int = 0,
     updates_per_system: int = 10,
+    advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
     """Scan active systems and return a paged list of systems with pending updates."""
     normalized_limit, normalized_offset = normalize_pagination(
@@ -921,9 +968,15 @@ async def _check_all_systems_for_updates(
         msg = "No active systems found."
         logger.warning(msg)
         await ctx.warning(msg)
+        empty_meta = build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset)
+        empty_meta['include_updates'] = include_updates
+        empty_meta['include_cves'] = include_cves
+        empty_meta['updates_per_system'] = updates_per_system if include_updates else 0
+        empty_meta['filters'] = {
+            'advisory_types': advisory_types or [],
+        }
         return {
             'items': [],
-            'meta': build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset)
         }
 
     paged_active_systems, active_scan_meta = paginate_items(
@@ -953,6 +1006,7 @@ async def _check_all_systems_for_updates(
             include_cves=include_cves,
             limit=updates_per_system if include_updates else 0,
             offset=0,
+            advisory_types=advisory_types,
             counts_only=not include_updates,
         )
 
@@ -984,6 +1038,9 @@ async def _check_all_systems_for_updates(
     meta['include_updates'] = include_updates
     meta['include_cves'] = include_cves
     meta['updates_per_system'] = updates_per_system if include_updates else 0
+    meta['filters'] = {
+        'advisory_types': advisory_types or [],
+    }
     return {
         'items': systems_with_updates,
         'meta': meta
@@ -995,10 +1052,14 @@ async def summarize_fleet_updates(
     ctx: Context,
     system_limit: int = 25,
     system_offset: int = 0,
+    advisory_types: Optional[List[AdvisoryType]] = None,
 ) -> Dict[str, Any]:
     """Summarize fleet update status.
 
-    Inputs: optional `system_limit`, `system_offset`.
+    When to use: Pick this tool for a fast, low-token fleet overview showing update counts per system. Never returns individual update items or CVEs.
+    When NOT to use: If you need per-system update details or CVE items across the fleet, use `check_all_systems_for_updates(include_updates=True)`. If checking a single system, use `summarize_system_updates`.
+    Inputs: optional `system_limit`, `system_offset`, `advisory_types`.
+    `advisory_types` accepts: `Security Advisory`, `Product Enhancement Advisory`, `Bug Fix Advisory`.
     `system_limit` is capped at 200.
     Returns: paged list of systems with update counts in `items` and `meta`.
     """
@@ -1015,6 +1076,7 @@ async def summarize_fleet_updates(
         system_limit=system_limit,
         system_offset=system_offset,
         updates_per_system=0,
+        advisory_types=advisory_types,
     )
 
 @write_tool()
@@ -1041,14 +1103,19 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
     ):
         return "Operation cancelled."
 
-    update_info = await _get_system_updates(
-        system_identifier=system_identifier,
-        token=token,
-        ctx=ctx,
-        include_cves=False,
-        limit=None,
-        offset=0,
-    )
+    try:
+        update_info = await _get_system_updates(
+            system_identifier=system_identifier,
+            token=token,
+            ctx=ctx,
+            include_cves=False,
+            limit=None,
+            offset=0,
+        )
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
 
     if not update_info or not update_info.get('has_pending_updates'):
         msg = f"No pending updates found for system {system_identifier}."
@@ -1063,43 +1130,81 @@ async def _schedule_pending_updates_to_system(system_identifier: str, token: str
         logger.warning(msg)
         return msg
 
-    errata_ids = [erratum.get('update_id') for erratum in errata_list if erratum.get('update_id') is not None]
+    pending_errata = [
+        erratum for erratum in errata_list
+        if erratum.get('application_status') == 'Pending'
+    ]
+    if not pending_errata:
+        msg = f"All relevant updates for system {system_identifier} are already queued/scheduled. No new action was created."
+        logger.info(msg)
+        return msg
+
+    errata_ids = [erratum.get('update_id') for erratum in pending_errata if erratum.get('update_id') is not None]
     if not errata_ids:
-        msg = f"Could not extract any valid errata IDs for system {system_identifier} from the update information: {errata_list}"
+        msg = f"Could not extract any valid errata IDs for system {system_identifier} from the update information: {pending_errata}"
         logger.error(msg)
         return msg
 
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
+
     msg = f"Found {len(errata_ids)} errata to apply for system {system_identifier} (ID: {system_id}). IDs: {errata_ids}"
     logger.info(msg)
     await ctx.info(msg)
 
-    async with _make_client() as client:
-        payload = {"sid": int(system_id), "errataIds": errata_ids, "allowModules": True}
-        api_result = await call_uyuni_api(
-            client=client,
-            method="POST",
-            api_path="/rhn/manager/api/system/scheduleApplyErrata",
-            json_body=payload,
-            error_context=f"scheduling errata application for system {system_identifier}",
-            token=token
-        )
-
-        if isinstance(api_result, list) and api_result and isinstance(api_result[0], int):
-            action_id = api_result[0]
-            logger.info(f"Successfully scheduled action {action_id} to apply {len(errata_ids)} errata to system {system_identifier}.")
-            return f"Update successfully scheduled. Action URL: {_get_action_url(action_id)}"
-        else:
-            msg = f"Failed to schedule errata for system {system_identifier}. Unexpected API response format. Result: {api_result}"
-            logger.error(msg)
+    try:
+        async with _make_client() as client:
+            payload = {"sid": int(system_id), "errataIds": errata_ids, "allowModules": True}
+            api_result = await call_uyuni_api(
+                client=client,
+                method="POST",
+                api_path="/rhn/manager/api/system/scheduleApplyErrata",
+                json_body=payload,
+                error_context=f"scheduling errata application for system {system_identifier}",
+                token=token
+            )
+    except UnexpectedResponse as e:
+        err_msg = str(e.response or "").lower()
+        if any(term in err_msg for term in ("not found", "invalid", "does not exist", "no such system")):
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
             return msg
+        raise
+    except HTTPError as e:
+        if e.status_code == 404:
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
+
+    if isinstance(api_result, list) and api_result and isinstance(api_result[0], int):
+        action_id = api_result[0]
+        success_message = (
+            f"Successfully scheduled action {action_id} to apply "
+            f"{len(errata_ids)} errata to system {system_identifier}."
+        )
+        logger.info(success_message)
+        return f"Update successfully scheduled. Action URL: {_get_action_url(action_id)}"
+    else:
+        msg = (
+            f"Failed to schedule errata for system {system_identifier}. "
+            f"Unexpected API response format. Result: {api_result}"
+        )
+        logger.error(msg)
+        return msg
 
 
 @write_tool()
-async def schedule_specific_update(system_identifier: str, errata_id: Union[str, int], ctx: Context) -> str:
+async def schedule_specific_update(system_identifier: str, errata_id: int, ctx: Context) -> str:
     """Schedule one specific update for one system.
 
-    Inputs: `system_identifier` (`system_name` or `system_id`), `errata_id`.
+    Inputs:
+    - `system_identifier`: System name or numeric system ID.
+    - `errata_id`: The integer ID of the update to schedule. Corresponds to the `update_id` field returned in each update item by `get_system_updates` or `query_system_updates`.
     Name not found: resolve with `find_systems_by_name`, then pass `system_id`.
     Returns: scheduled action URL or error text.
     """
@@ -1112,13 +1217,18 @@ async def schedule_specific_update(system_identifier: str, errata_id: Union[str,
     return await _schedule_specific_update(system_identifier, errata_id, ctx, token)
 
 
-async def _schedule_specific_update(system_identifier: str, errata_id: Union[str, int], ctx: Context, token: str) -> str:
+async def _schedule_specific_update(system_identifier: str, errata_id: int, ctx: Context, token: str) -> str:
     try:
         errata_id_int = int(errata_id)
     except (ValueError, TypeError):
         return f"Invalid errata ID '{errata_id}'. The ID must be an integer."
 
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
 
     logger.info(f"Attempting to apply specific update (errata ID: {errata_id}) to system: {system_identifier}")
 
@@ -1293,12 +1403,10 @@ async def remove_system(system_identifier: str, ctx: Context, cleanup: bool = Tr
 
 
 async def _remove_system(system_identifier: str, ctx: Context, token: str, cleanup: bool = True) -> str:
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
-
-    # Check if the system exists before proceeding
-    active_systems = await _list_systems(token)
-    if not any(s.get('system_id') == system_id for s in active_systems):
-        message = f"System with ID {system_id} not found."
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        message = f"System with ID {system_identifier} not found."
         logger.warning(message)
         return message
 
@@ -1359,39 +1467,56 @@ async def _list_systems_needing_update_for_cve(
     limit: int = 50,
     offset: int = 0,
 ) -> Dict[str, Any]:
+    normalized_cve = str(cve_identifier).strip().upper()
+    if not re.match(r"^CVE-\d{4}-\d{4,}$", normalized_cve):
+        raise ValueError(
+            f"Invalid CVE identifier '{cve_identifier}'. Expected format 'CVE-YYYY-NNNN...' (e.g., 'CVE-2023-1234')."
+        )
+
     affected_systems_map = {}  # Use a dict to store unique systems by ID {system_id: {details}}
     normalized_limit, normalized_offset = normalize_pagination(limit=limit, offset=offset, default_limit=50, max_limit=500)
     empty_result = {
         'items': [],
-        'meta': build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset)
+        'meta': {
+            **build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset),
+            'filters': {'cve_identifier': normalized_cve},
+            'status': 'error',
+        }
     }
 
     find_by_cve_path = '/rhn/manager/api/errata/findByCve'
     list_affected_systems_path = '/rhn/manager/api/errata/listAffectedSystems'
     async with _make_client() as client:
         # 1. Call findByCve (login will be handled by the helper)
-        logger.info(f"Searching for errata related to CVE: {cve_identifier}")
+        logger.info(f"Searching for errata related to CVE: {normalized_cve}")
         errata_list = await call_uyuni_api(
             client=client,
             method="GET",
             api_path=find_by_cve_path,
-            params={'cveName': cve_identifier},
-            error_context=f"finding errata for CVE {cve_identifier}",
+            params={'cveName': normalized_cve},
+            error_context=f"finding errata for CVE {normalized_cve}",
             token=token,
         )
 
         if errata_list is None: # API call failed
             return empty_result
         if not isinstance(errata_list, list):
-            msg = f"Expected a list of errata for CVE {cve_identifier}, but received: {type(errata_list)}"
+            msg = f"Expected a list of errata for CVE {normalized_cve}, but received: {type(errata_list)}"
             logger.error(msg)
             await ctx.error(msg)
             return empty_result
         if not errata_list:
-            msg = f"No errata found for CVE {cve_identifier}."
+            msg = f"No errata found for CVE {normalized_cve}."
             logger.info(msg)
             await ctx.info(msg)
-            return empty_result
+            return {
+                'items': [],
+                'meta': {
+                    **build_list_meta(total_count=0, returned_count=0, limit=normalized_limit, offset=normalized_offset),
+                    'filters': {'cve_identifier': normalized_cve},
+                    'status': 'no_errata_found',
+                }
+            }
 
         # 2. For each erratum, call listAffectedSystems
         for erratum in errata_list:
@@ -1400,7 +1525,7 @@ async def _list_systems_needing_update_for_cve(
                 logger.warning(f"Skipping erratum due to missing 'advisory_name': {erratum}")
                 continue
 
-            logger.info(f"Fetching systems affected by advisory: {advisory_name} (related to CVE: {cve_identifier})")
+            logger.info(f"Fetching systems affected by advisory: {advisory_name} (related to CVE: {normalized_cve})")
             systems_data_result = await call_uyuni_api(
                 client=client,
                 method="GET",
@@ -1425,7 +1550,7 @@ async def _list_systems_needing_update_for_cve(
                             affected_systems_map[system_id] = {
                                 'system_id': str(system_id),
                                 'system_name': system_name,
-                                'cve_identifier': cve_identifier
+                                'cve_identifier': normalized_cve
                             }
                     else:
                         logger.warning(f"Received system data with missing ID or name for advisory {advisory_name}: {system_info}")
@@ -1435,16 +1560,17 @@ async def _list_systems_needing_update_for_cve(
     affected_systems_list = list(affected_systems_map.values())
 
     if not affected_systems_list:
-        msg = f"No systems found affected by CVE {cve_identifier} after checking all related errata."
+        msg = f"No systems found affected by CVE {normalized_cve} after checking all related errata."
         logger.info(msg)
         await ctx.info(msg)
     else:
-        logger.info(f"Found {len(affected_systems_list)} unique system(s) affected by CVE {cve_identifier}.")
+        logger.info(f"Found {len(affected_systems_list)} unique system(s) affected by CVE {normalized_cve}.")
 
     paged_items, meta = paginate_items(affected_systems_list, limit=normalized_limit, offset=normalized_offset)
     meta['filters'] = {
-        'cve_identifier': cve_identifier,
+        'cve_identifier': normalized_cve,
     }
+    meta['status'] = 'ok' if affected_systems_list else 'no_affected_systems'
     return {
         'items': paged_items,
         'meta': meta,
@@ -1527,7 +1653,12 @@ async def schedule_system_reboot(system_identifier: str, ctx:Context) -> str:
     return await _schedule_system_reboot(system_identifier, token, ctx)
 
 async def _schedule_system_reboot(system_identifier: str, token: str, ctx: Context) -> str:
-    system_id = await _resolve_system_id(system_identifier, ctx, token)
+    try:
+        system_id = await _resolve_system_id(system_identifier, ctx, token)
+    except NotFoundError:
+        msg = f"System with ID {system_identifier} not found."
+        logger.warning(msg)
+        return msg
 
     if not await elicit_approval(
         ctx,
@@ -1540,26 +1671,40 @@ async def _schedule_system_reboot(system_identifier: str, token: str, ctx: Conte
     # Generate current time in ISO 8601 format (UTC)
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    async with _make_client() as client:
-        payload = {"sid": int(system_id), "earliestOccurrence": now_iso}
-        api_result = await call_uyuni_api(
-            client=client,
-            method="POST",
-            api_path=schedule_reboot_path,
-            json_body=payload,
-            error_context=f"scheduling reboot for system {system_identifier}",
-            token=token
-        )
+    try:
+        async with _make_client() as client:
+            payload = {"sid": int(system_id), "earliestOccurrence": now_iso}
+            api_result = await call_uyuni_api(
+                client=client,
+                method="POST",
+                api_path=schedule_reboot_path,
+                json_body=payload,
+                error_context=f"scheduling reboot for system {system_identifier}",
+                token=token
+            )
 
-        # uyuni's scheduleReboot API returns an integer action ID directly in 'result'
-        if isinstance(api_result, int):
-            action_id = api_result
-            action_detail_url = _get_action_url(action_id)
-            success_message = f"System reboot successfully scheduled. Action URL: {action_detail_url}"
-            logger.info(success_message)
-            return success_message
-        else:
-            return "Unexpected API response format when scheduling reboot. Check server logs for details."
+            # uyuni's scheduleReboot API returns an integer action ID directly in 'result'
+            if isinstance(api_result, int):
+                action_id = api_result
+                action_detail_url = _get_action_url(action_id)
+                success_message = f"System reboot successfully scheduled. Action URL: {action_detail_url}"
+                logger.info(success_message)
+                return success_message
+            else:
+                return "Unexpected API response format when scheduling reboot. Check server logs for details."
+    except UnexpectedResponse as e:
+        err_msg = str(e.response or "").lower()
+        if any(term in err_msg for term in ("not found", "invalid", "does not exist", "no such system")):
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
+    except HTTPError as e:
+        if e.status_code == 404:
+            msg = f"System with ID {system_identifier} not found."
+            logger.warning(msg)
+            return msg
+        raise
 
 @mcp.tool()
 async def list_all_scheduled_actions(
@@ -1730,8 +1875,9 @@ async def _list_activation_keys(token: str, ctx: Context) -> List[Dict[str, str]
 async def get_unscheduled_errata(system_id: str, ctx: Context) -> List[Dict[str, Any]]:
     """List unscheduled errata for one system.
 
-    Inputs: `system_id`.
-    Provide `system_id` as a numeric string.
+    When to use: Pick this tool only when the user explicitly asks for raw unscheduled errata/patches for a system by numeric `system_id`.
+    When NOT to use: For standard update checks, prefer `get_system_updates` or `query_system_updates`, which differentiate between 'Pending' (unscheduled) and 'Queued' (already scheduled) errata.
+    Inputs: `system_id` (numeric string).
     Returns: errata list for that system.
     """
     log_string = f"Getting list of unscheduled errata for system {system_id}"
@@ -1926,10 +2072,15 @@ async def _manage_group_systems(group_name: str, system_identifiers: List[str], 
     ):
         return "Operation cancelled."
 
-    # Resolve all system IDs in parallel
-    resolved_sid_values = await asyncio.gather(
-        *[_resolve_system_id(identifier, ctx, token) for identifier in system_identifiers]
-    )
+    try:
+        resolved_sid_values = await asyncio.gather(
+            *[_resolve_system_id(identifier, ctx, token) for identifier in system_identifiers]
+        )
+    except NotFoundError as e:
+        msg = f"System with ID {e.identifier} not found."
+        logger.warning(msg)
+        return msg
+
     resolved_ids = [int(sid) for sid in resolved_sid_values]
 
     if not resolved_ids:
@@ -1953,10 +2104,11 @@ async def _manage_group_systems(group_name: str, system_identifiers: List[str], 
         else:
             msg = f"Failed to {action_str[0]} systems. Check server logs. (API Result: {api_result})"
             logger.error(msg)
+            return msg
 
 def main_cli():
 
-    logger.info("Running {product} MCP server.")
+    logger.info(f"Running {product} MCP server.")
 
     if CONFIG["UYUNI_MCP_TRANSPORT"] == Transport.HTTP.value:
         if CONFIG["AUTH_SERVER"]:
