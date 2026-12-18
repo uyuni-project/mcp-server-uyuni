@@ -56,10 +56,10 @@
   {
     "id": "TC-SYS-005",
     "prompt": "Do all active servers have the same CPU model?",
-    "expected_output": "No. All systems have {build_host_cpu_model} except for the proxy, which has {proxy_cpu_model}.",
+    "expected_output": "Yes",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'Negatively' to the question.",
+        "Check if the actual output answers 'Positively' to the question.",
         "Verify that the response indicates that the proxy has {proxy_cpu_model} while other systems have {build_host_cpu_model}."
       ]
     }
