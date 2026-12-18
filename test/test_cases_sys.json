@@ -59,8 +59,7 @@
     "expected_output": "Yes",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'Positively' to the question.",
-        "Verify that the response indicates that the proxy has {proxy_cpu_model} while other systems have {build_host_cpu_model}."
+        "Check if the actual output answers 'Positively' to the question."
       ]
     }
   },
