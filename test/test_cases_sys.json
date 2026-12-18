@@ -48,10 +48,10 @@
   {
     "id": "TC-SYS-005",
     "prompt": "Do all active servers have the same CPU model?",
-    "expected_output": "No",
+    "expected_output": "Yes",
     "geval_config": {
       "evaluation_steps": [
-        "Check if the actual output answers 'Negatively' to the question."
+        "Check if the actual output answers 'Affirmatively' to the question."
       ]
     }
   },
