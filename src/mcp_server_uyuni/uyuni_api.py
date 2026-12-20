@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Dict, Literal, Optional
 import httpx
 
@@ -22,12 +23,12 @@ class UyuniApi:
         self.timeout = timeout or httpx.Timeout(30.0, connect=10.0)
 
 
-async def _authenticate_client(
+async def _perform_login(
     client: httpx.AsyncClient,
     token: Optional[str] = None,
     error_context: Optional[str] = None,
-) -> None:
-    """Authenticate an AsyncClient using token (OIDC) or username/password."""
+) -> bool:
+    """Send a login request for the given AsyncClient. Returns True if authenticated."""
     login_url = CONFIG["UYUNI_SERVER"] + '/rhn/manager/api/login'
 
     try:
@@ -47,9 +48,10 @@ async def _authenticate_client(
                 "Skipping authentication%s: no token and no username/password configured.",
                 f" for {error_context}" if error_context else "",
             )
-            return
+            return False
 
         response.raise_for_status()
+        return True
     except httpx.HTTPStatusError as e:
         status = e.response.status_code if e.response is not None else None
         body = e.response.text if e.response is not None else ''
@@ -72,6 +74,27 @@ async def _authenticate_client(
             logger.exception(f"Request error during login for {error_context}: {request_url} - {e}")
 
         raise NetworkError(login_url, e)
+
+
+async def _authenticate_client(
+    client: httpx.AsyncClient,
+    token: Optional[str] = None,
+    error_context: Optional[str] = None,
+) -> None:
+    """Authenticate an AsyncClient at most once using token (OIDC) or username/password."""
+    if getattr(client, "_uyuni_authed", False):
+        return
+
+    lock = getattr(client, "_uyuni_auth_lock", None)
+    if lock is None:
+        lock = asyncio.Lock()
+        setattr(client, "_uyuni_auth_lock", lock)
+
+    async with lock:
+        if getattr(client, "_uyuni_authed", False):
+            return
+        if await _perform_login(client, token=token, error_context=error_context):
+            setattr(client, "_uyuni_authed", True)
 
 async def login(client: httpx.AsyncClient, token: Optional[str] = None) -> None:
     """

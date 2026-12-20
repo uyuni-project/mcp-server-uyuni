@@ -85,6 +85,9 @@ else:
     if CONFIG["UYUNI_MCP_TRANSPORT"] == Transport.HTTP.value:
         logger.warning("HTTP transport is running without UYUNI_AUTH_SERVER; requests are unauthenticated.")
 
+MAX_CONCURRENT_CVE_REQUESTS = 8
+
+
 def _make_client() -> httpx.AsyncClient:
     """Create an AsyncClient with the configured SSL and timeout settings."""
     timeout = httpx.Timeout(CONFIG["UYUNI_MCP_TIMEOUT"], connect=10.0)
@@ -604,6 +607,7 @@ async def _fetch_cves_for_erratum(client: httpx.AsyncClient, advisory_name: str,
         error_context=f"fetching CVEs for advisory {advisory_name} (system ID: {system_id})",
         params={'advisoryName': advisory_name},
         token=token,
+        perform_login=False,
     )
 
     processed_cves = []
@@ -764,8 +768,16 @@ async def _get_system_updates(
 
         if include_cves and paged_updates:
             cve_fetch_updates = [update for update in paged_updates if update.get("advisory_name")]
+            cve_semaphore = asyncio.Semaphore(MAX_CONCURRENT_CVE_REQUESTS)
+
+            async def _fetch_cves_limited(advisory_name: str) -> List[str]:
+                async with cve_semaphore:
+                    return await _fetch_cves_for_erratum(
+                        client, advisory_name, system_id, list_cves_api_path, token, ctx
+                    )
+
             cve_fetch_tasks = [
-                _fetch_cves_for_erratum(client, update.get("advisory_name"), system_id, list_cves_api_path, token, ctx)
+                _fetch_cves_limited(update["advisory_name"])
                 for update in cve_fetch_updates
             ]
 
@@ -1408,6 +1420,7 @@ async def _list_systems_needing_update_for_cve(
                 params={'advisoryName': advisory_name},
                 error_context=f"listing affected systems for advisory {advisory_name}",
                 token=token,
+                perform_login=False,
             )
 
             if systems_data_result is None: # API call failed for this advisory
