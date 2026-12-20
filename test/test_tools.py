@@ -1,3 +1,4 @@
+import asyncio
 import pytest
 import respx
 import httpx
@@ -15,7 +16,7 @@ os.environ.setdefault("UYUNI_PASS", "mock-pass")
 os.environ.setdefault("UYUNI_MCP_WRITE_TOOLS_ENABLED", "true")
 os.environ.setdefault("UYUNI_MCP_SSL_VERIFY", "false")
 
-from mcp_server_uyuni import server
+from mcp_server_uyuni import server, uyuni_api
 from mcp_server_uyuni.errors import HTTPError, AuthError, NotFoundError, UnexpectedResponse
 
 @pytest.fixture
@@ -1072,3 +1073,151 @@ def test_get_public_base_url_rewrites_wildcard_bind_host():
     }
 
     assert server._get_public_base_url(config) == "http://127.0.0.1:8000"
+
+
+@pytest.mark.asyncio
+async def test_list_systems_needing_update_for_cve_authenticates_once(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    cve = "CVE-2026-0001"
+
+    login_route = mock_uyuni.post(f"{base_url}/rhn/manager/api/oidcLogin").mock(
+        return_value=Response(200, json={"success": True, "message": "Logged in"})
+    )
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/errata/findByCve").mock(
+        return_value=Response(200, json={
+            "success": True,
+            "result": [
+                {"advisory_name": "ADV-1"},
+                {"advisory_name": "ADV-2"},
+                {"advisory_name": "ADV-3"},
+            ],
+        })
+    )
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/errata/listAffectedSystems").mock(
+        side_effect=[
+            Response(200, json={"success": True, "result": [{"id": 1001, "name": "system1"}]}),
+            Response(200, json={"success": True, "result": [{"id": 1002, "name": "system2"}]}),
+            Response(200, json={"success": True, "result": [{"id": 1001, "name": "system1"}]}),
+        ]
+    )
+
+    result = await server._list_systems_needing_update_for_cve(cve, "mock_token", mock_ctx)
+
+    assert login_route.call_count == 1
+    assert len(result["items"]) == 2
+    assert {item["system_id"] for item in result["items"]} == {"1001", "1002"}
+
+
+@pytest.mark.asyncio
+async def test_get_system_updates_with_cves_authenticates_once_and_bounds_concurrency(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    system_id = 1001
+    advisory_count = server.MAX_CONCURRENT_CVE_REQUESTS + 4
+
+    login_route = mock_uyuni.post(f"{base_url}/rhn/manager/api/oidcLogin").mock(
+        return_value=Response(200, json={"success": True, "message": "Logged in"})
+    )
+    mock_relevant = [
+        {
+            "id": 500 + i,
+            "advisory_name": f"ADV-{i}",
+            "advisory_type": "Security Advisory",
+            "advisory_synopsis": f"Fix {i}",
+        }
+        for i in range(advisory_count)
+    ]
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/getRelevantErrata").mock(
+        return_value=Response(200, json={"success": True, "result": mock_relevant})
+    )
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/getUnscheduledErrata").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+
+    in_flight = 0
+    max_in_flight = 0
+
+    async def slow_list_cves(request):
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        await asyncio.sleep(0.02)
+        in_flight -= 1
+        advisory = request.url.params["advisoryName"]
+        return Response(200, json={"success": True, "result": [f"CVE-{advisory}"]})
+
+    list_cves_route = mock_uyuni.get(f"{base_url}/rhn/manager/api/errata/listCves").mock(side_effect=slow_list_cves)
+
+    result = await server._get_system_updates(
+        system_id, "mock_token", mock_ctx, include_cves=True, limit=advisory_count, offset=0
+    )
+
+    assert login_route.call_count == 1
+    assert list_cves_route.call_count == advisory_count
+    assert 1 < max_in_flight <= server.MAX_CONCURRENT_CVE_REQUESTS
+    assert len(result["updates"]) == advisory_count
+    assert result["updates"][0]["cves"] == ["CVE-ADV-0"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_calls_on_same_client_authenticate_once(mock_uyuni):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+
+    async def slow_login(request):
+        await asyncio.sleep(0.01)
+        return Response(200, json={"success": True, "message": "Logged in"})
+
+    login_route = mock_uyuni.post(f"{base_url}/rhn/manager/api/oidcLogin").mock(side_effect=slow_login)
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+
+    async with httpx.AsyncClient() as client:
+        results = await asyncio.gather(*[
+            uyuni_api.call(
+                client=client,
+                method="GET",
+                api_path="/rhn/manager/api/system/listSystems",
+                error_context="concurrent test",
+                token="mock_token",
+                perform_login=True,
+            )
+            for _ in range(5)
+        ])
+
+    assert len(results) == 5
+    assert login_route.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_failed_login_does_not_mark_client_authenticated(mock_uyuni):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    login_route = mock_uyuni.post(f"{base_url}/rhn/manager/api/oidcLogin").mock(
+        side_effect=[
+            Response(401, text="Unauthorized"),
+            Response(200, json={"success": True, "message": "Logged in"}),
+        ]
+    )
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": []})
+    )
+
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(AuthError):
+            await uyuni_api.call(
+                client=client,
+                method="GET",
+                api_path="/rhn/manager/api/system/listSystems",
+                error_context="first attempt",
+                token="mock_token",
+            )
+
+        result = await uyuni_api.call(
+            client=client,
+            method="GET",
+            api_path="/rhn/manager/api/system/listSystems",
+            error_context="retry attempt",
+            token="mock_token",
+        )
+
+    assert result == []
+    assert login_route.call_count == 2
