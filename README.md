@@ -39,7 +39,7 @@ It is designed to be run as a container remotely (HTTP) or locally (stdio), offe
 * `query_system_updates`: Returns paginated pending updates for a specific system with optional CVE expansion and optional `advisory_types` filter.
 * `check_all_systems_for_updates`: Checks all active systems for pending updates.
 * `summarize_fleet_updates`: Returns low-token paginated summary of systems with pending updates.
-* `list_systems_needing_update_for_cve`: Finds systems requiring a security update for a specific CVE identifier.
+* `list_systems_needing_update_for_cve`: Lists systems affected by a specific CVE identifier and their patch status.
 * `list_systems_needing_reboot`: Fetches a list of systems from the Uyuni server that require a reboot.
 * `get_unscheduled_errata`: Lists applicable and unscheduled patches for a system.
 * `list_activation_keys`: Retrieves a list of available activation keys for bootstrapping new systems.

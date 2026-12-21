@@ -705,25 +705,93 @@ async def test_list_systems_needing_update_for_cve(mock_uyuni, mock_ctx):
     base_url = server.CONFIG["UYUNI_SERVER"]
     cve = "CVE-2023-1234"
 
-    mock_errata = [{"advisory_name": "ADV-1"}]
-    mock_affected = [{"id": 1001, "name": "system1"}]
+    mock_audit = [
+        {"system_id": 1001, "patch_status": "AFFECTED_PATCH_UNAVAILABLE", "channel_labels": [], "errata_advisories": []},
+        {"system_id": 1002, "patch_status": "AFFECTED_FULL_PATCH_APPLICABLE", "channel_labels": ["channel-1"], "errata_advisories": ["ADV-1"]},
+        {"system_id": 1003, "patch_status": "NOT_AFFECTED", "channel_labels": [], "errata_advisories": []},
+        {"system_id": 1004, "patch_status": "PATCHED", "channel_labels": [], "errata_advisories": []},
+        {"system_id": 1005, "patch_status": "UNKNOWN", "channel_labels": [], "errata_advisories": []},
+    ]
+    mock_systems = [{"id": 1002, "name": "system2"}, {"id": 1001, "name": "system1"}]
 
-    mock_uyuni.get(f"{base_url}/rhn/manager/api/errata/findByCve").mock(
-        return_value=Response(200, json={"success": True, "result": mock_errata})
+    audit_route = mock_uyuni.get(f"{base_url}/rhn/manager/api/audit/listSystemsByPatchStatus").mock(
+        return_value=Response(200, json={"success": True, "result": mock_audit})
     )
-    mock_uyuni.get(f"{base_url}/rhn/manager/api/errata/listAffectedSystems").mock(
-        return_value=Response(200, json={"success": True, "result": mock_affected})
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": mock_systems})
     )
 
     result = await server._list_systems_needing_update_for_cve(cve, "mock_token", mock_ctx)
 
-    assert 'items' in result
-    assert 'meta' in result
-    assert len(result['items']) == 1
-    assert result['items'][0]['system_id'] == "1001"
-    assert result['items'][0]['cve_identifier'] == cve
-    assert result['meta']['returned_count'] == 1
+    assert dict(audit_route.calls.last.request.url.params) == {"cveIdentifier": cve}
+    assert result['items'] == [
+        {
+            'system_id': "1001",
+            'system_name': "system1",
+            'cve_identifier': cve,
+            'patch_status': "AFFECTED_PATCH_UNAVAILABLE",
+            'patch_status_description': "Affected, patch is unavailable",
+            'channel_labels': [],
+            'errata_advisories': [],
+        },
+        {
+            'system_id': "1002",
+            'system_name': "system2",
+            'cve_identifier': cve,
+            'patch_status': "AFFECTED_FULL_PATCH_APPLICABLE",
+            'patch_status_description': "Affected, at least one patch available in an assigned channel",
+            'channel_labels': ["channel-1"],
+            'errata_advisories': ["ADV-1"],
+        },
+    ]
+    assert result['meta']['total_count'] == 2
     assert result['meta']['filters']['cve_identifier'] == cve
+
+@pytest.mark.asyncio
+async def test_list_systems_needing_update_for_cve_counts_every_system(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+
+    mock_audit = [
+        {"system_id": 1001, "patch_status": "AFFECTED_PATCH_UNAVAILABLE", "channel_labels": [], "errata_advisories": []},
+        {"system_id": 1002, "patch_status": "AFFECTED_PATCH_UNAVAILABLE", "channel_labels": [], "errata_advisories": []},
+        {"system_id": 1003, "patch_status": "PATCHED", "channel_labels": [], "errata_advisories": []},
+        {"system_id": 1004, "patch_status": "UNKNOWN", "channel_labels": [], "errata_advisories": []},
+    ]
+
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/audit/listSystemsByPatchStatus").mock(
+        return_value=Response(200, json={"success": True, "result": mock_audit})
+    )
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/system/listSystems").mock(
+        return_value=Response(200, json={"success": True, "result": [{"id": 1001, "name": "system1"}]})
+    )
+
+    result = await server._list_systems_needing_update_for_cve("CVE-2023-1234", "mock_token", mock_ctx, limit=1)
+
+    assert result['meta']['patch_status_counts'] == {"AFFECTED_PATCH_UNAVAILABLE": 2, "PATCHED": 1, "UNKNOWN": 1}
+
+@pytest.mark.asyncio
+async def test_list_systems_needing_update_for_cve_raises_for_unknown_cve(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/audit/listSystemsByPatchStatus").mock(
+        return_value=Response(200, json={"success": False, "message": "CVE identifier not found"})
+    )
+
+    with pytest.raises(UnexpectedResponse) as excinfo:
+        await server._list_systems_needing_update_for_cve("CVE-2023-1234", "mock_token", mock_ctx)
+
+    assert excinfo.value.response == "CVE identifier not found"
+
+@pytest.mark.asyncio
+async def test_list_systems_needing_update_for_cve_raises_for_empty_response(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+
+    mock_uyuni.get(f"{base_url}/rhn/manager/api/audit/listSystemsByPatchStatus").mock(
+        return_value=Response(200, text="")
+    )
+
+    with pytest.raises(UnexpectedResponse):
+        await server._list_systems_needing_update_for_cve("CVE-2023-1234", "mock_token", mock_ctx)
 
 @pytest.mark.asyncio
 async def test_list_systems_needing_reboot(mock_uyuni, mock_ctx):
