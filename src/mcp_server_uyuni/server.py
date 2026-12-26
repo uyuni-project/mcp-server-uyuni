@@ -1953,6 +1953,7 @@ async def _manage_group_systems(group_name: str, system_identifiers: List[str], 
         else:
             msg = f"Failed to {action_str[0]} systems. Check server logs. (API Result: {api_result})"
             logger.error(msg)
+            return msg
 
 def main_cli():
 
