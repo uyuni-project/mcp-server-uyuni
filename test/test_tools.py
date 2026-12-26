@@ -502,6 +502,34 @@ async def test_remove_systems_from_group(mock_uyuni, mock_ctx):
     assert payload['serverIds'] == system_ids
 
 @pytest.mark.asyncio
+async def test_add_systems_to_group_api_failure(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    group_name = "my-group"
+    system_ids = [1001]
+
+    route_add = mock_uyuni.post(f"{base_url}/rhn/manager/api/systemgroup/addOrRemoveSystems").mock(
+        return_value=Response(200, json={"success": True, "result": 0})
+    )
+
+    result = await server._manage_group_systems(group_name, system_ids, True, mock_ctx)
+    assert result == "Failed to add systems. Check server logs. (API Result: 0)"
+    assert route_add.called
+
+@pytest.mark.asyncio
+async def test_remove_systems_from_group_api_failure(mock_uyuni, mock_ctx):
+    base_url = server.CONFIG["UYUNI_SERVER"]
+    group_name = "my-group"
+    system_ids = [1001]
+
+    route_remove = mock_uyuni.post(f"{base_url}/rhn/manager/api/systemgroup/addOrRemoveSystems").mock(
+        return_value=Response(200, json={"success": True, "result": 0})
+    )
+
+    result = await server._manage_group_systems(group_name, system_ids, False, mock_ctx)
+    assert result == "Failed to remove systems. Check server logs. (API Result: 0)"
+    assert route_remove.called
+
+@pytest.mark.asyncio
 async def test_get_system_event_details(mock_uyuni):
     base_url = server.CONFIG["UYUNI_SERVER"]
     system_id = 1001
