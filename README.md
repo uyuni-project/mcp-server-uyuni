@@ -335,6 +335,16 @@ Review the permissions granted by this role in your Uyuni deployment before
 assigning it. `UYUNI_MCP_WRITE_TOOLS_ENABLED` is a separate MCP-side control and
 does not reduce the permissions of the configured Uyuni account.
 
+The user also needs access to the relevant system groups in Uyuni; otherwise,
+`list_systems` will not return systems from groups the account cannot view.
+
+> **Known limitation (#262):** Through version `0.6.3`, authentication uses
+> Uyuni's web UI login endpoint (`/rhn/manager/api/login`). Uyuni rejects users
+> flagged as read-only API users on that endpoint with HTTP 401 (`WebUI login is
+> denied`), so assigning least-privilege roles alone is currently not enough to
+> use a read-only API user until [#262](https://github.com/uyuni-project/mcp-server-uyuni/issues/262)
+> is resolved.
+
 #### Enable Write Actions Cautiously
 Enabling state-changing tools with `UYUNI_MCP_WRITE_TOOLS_ENABLED=true` poses a significant risk. Only enable this in trusted environments and when all other security measures, such as authentication and HTTPS, are in place.
 
