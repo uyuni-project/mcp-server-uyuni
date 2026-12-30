@@ -146,7 +146,7 @@ With this method, the MCP client handles the lifecycle of the container. This is
 Pre-built container images are available on the GitHub Container Registry. Refer to your MCP client's documentation for specific configuration syntax.
 
 Release images use the version without the leading `v`: for example, the Git tag
-`v0.6.2` is published as `ghcr.io/uyuni-project/mcp-server-uyuni:0.6.2`.
+`v0.6.3` is published as `ghcr.io/uyuni-project/mcp-server-uyuni:0.6.3`.
 The published images currently target `linux/amd64` and `linux/arm64`. This
 describes the machine running the MCP server container, not the architecture of
 systems managed by Uyuni. Managed systems can use other architectures, such as
@@ -159,7 +159,7 @@ currently published.
 *   **Using an environment file:**
 
     Replace `/path/to/uyuni-config.env` with the absolute path to your
-    configuration file. Replace `0.6.2` with the desired release version
+    configuration file. Replace `0.6.3` with the desired release version
     (without the leading `v`), or use `latest`.
 
     ```json
@@ -170,7 +170,7 @@ currently published.
           "args": [
             "run", "-i", "--rm",
             "--env-file", "/path/to/uyuni-config.env",
-            "ghcr.io/uyuni-project/mcp-server-uyuni:0.6.2"
+            "ghcr.io/uyuni-project/mcp-server-uyuni:0.6.3"
           ]
         }
       }
@@ -189,7 +189,7 @@ currently published.
             "-e", "UYUNI_SERVER=https://192.168.1.124:8443",
             "-e", "UYUNI_USER=admin",
             "-e", "UYUNI_PASS=admin",
-            "ghcr.io/uyuni-project/mcp-server-uyuni:0.6.2"
+            "ghcr.io/uyuni-project/mcp-server-uyuni:0.6.3"
           ]
         }
       }
