@@ -145,11 +145,22 @@ With this method, the MCP client handles the lifecycle of the container. This is
 
 Pre-built container images are available on the GitHub Container Registry. Refer to your MCP client's documentation for specific configuration syntax.
 
+Release images use the version without the leading `v`: for example, the Git tag
+`v0.6.3` is published as `ghcr.io/uyuni-project/mcp-server-uyuni:0.6.3`.
+The published images currently target `linux/amd64` and `linux/arm64`. This
+describes the machine running the MCP server container, not the architecture of
+systems managed by Uyuni. Managed systems can use other architectures, such as
+`ppc64le` or `s390x`, because the MCP server communicates with them through the
+Uyuni server API. Pre-built MCP server images for `ppc64le` and `s390x` are not
+currently published.
+
 **Client Configuration Examples:**
 
 *   **Using an environment file:**
 
-    Replace `/path/to/uyuni-config.env` with the absolute path to your configuration file. Replace `VERSION` with the desired release tag (e.g., `v0.2.1`) or use `latest`.
+    Replace `/path/to/uyuni-config.env` with the absolute path to your
+    configuration file. Replace `0.6.3` with the desired release version
+    (without the leading `v`), or use `latest`.
 
     ```json
     {
@@ -159,7 +170,7 @@ Pre-built container images are available on the GitHub Container Registry. Refer
           "args": [
             "run", "-i", "--rm",
             "--env-file", "/path/to/uyuni-config.env",
-            "ghcr.io/uyuni-project/mcp-server-uyuni:VERSION"
+            "ghcr.io/uyuni-project/mcp-server-uyuni:0.6.3"
           ]
         }
       }
@@ -178,7 +189,7 @@ Pre-built container images are available on the GitHub Container Registry. Refer
             "-e", "UYUNI_SERVER=https://192.168.1.124:8443",
             "-e", "UYUNI_USER=admin",
             "-e", "UYUNI_PASS=admin",
-            "ghcr.io/uyuni-project/mcp-server-uyuni:VERSION"
+            "ghcr.io/uyuni-project/mcp-server-uyuni:0.6.3"
           ]
         }
       }
@@ -317,6 +328,22 @@ Follow these practices to harden your deployment.
 
 #### Principle of Least Privilege
 The Uyuni user configured via `UYUNI_USER` should have the minimum set of permissions required to perform its tasks. Avoid using highly privileged accounts like `admin`. See "Role-Based Access Control" in Uyuni documentation to fine-tune permissions.
+
+The `list_activation_keys` tool requires the Uyuni `activation_key_admin` role;
+without it, Uyuni may return an empty list even when activation keys exist.
+Review the permissions granted by this role in your Uyuni deployment before
+assigning it. `UYUNI_MCP_WRITE_TOOLS_ENABLED` is a separate MCP-side control and
+does not reduce the permissions of the configured Uyuni account.
+
+The user also needs access to the relevant system groups in Uyuni; otherwise,
+`list_systems` will not return systems from groups the account cannot view.
+
+> **Known limitation (#262):** Through version `0.6.3`, authentication uses
+> Uyuni's web UI login endpoint (`/rhn/manager/api/login`). Uyuni rejects users
+> flagged as read-only API users on that endpoint with HTTP 401 (`WebUI login is
+> denied`), so assigning least-privilege roles alone is currently not enough to
+> use a read-only API user until [#262](https://github.com/uyuni-project/mcp-server-uyuni/issues/262)
+> is resolved.
 
 #### Enable Write Actions Cautiously
 Enabling state-changing tools with `UYUNI_MCP_WRITE_TOOLS_ENABLED=true` poses a significant risk. Only enable this in trusted environments and when all other security measures, such as authentication and HTTPS, are in place.
