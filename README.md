@@ -168,6 +168,10 @@ Pre-built container images are available on the GitHub Container Registry. Refer
 
 *   **Using environment variables:**
 
+    Use a dedicated, non-admin Uyuni account such as `mcp-user`. See [Principle of Least Privilege](#principle-of-least-privilege).
+
+    Set `UYUNI_PASS` in your MCP client's environment. Passing just the variable name with `-e UYUNI_PASS` keeps the password off the Docker command line.
+
     ```json
     {
       "mcpServers": {
@@ -176,8 +180,8 @@ Pre-built container images are available on the GitHub Container Registry. Refer
           "args": [
             "run", "-i", "--rm",
             "-e", "UYUNI_SERVER=https://192.168.1.124:8443",
-            "-e", "UYUNI_USER=admin",
-            "-e", "UYUNI_PASS=admin",
+            "-e", "UYUNI_USER=mcp-user",
+            "-e", "UYUNI_PASS",
             "ghcr.io/uyuni-project/mcp-server-uyuni:VERSION"
           ]
         }
