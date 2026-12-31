@@ -1064,11 +1064,25 @@ def test_get_public_base_url_prefers_explicit_public_url():
 
     assert server._get_public_base_url(config) == "https://mcp.example.com"
 
-def test_get_public_base_url_rewrites_wildcard_bind_host():
+@pytest.mark.parametrize(
+    "host,expected_url",
+    [
+        ("0.0.0.0", "http://127.0.0.1:8000"),
+        ("::", "http://127.0.0.1:8000"),
+        ("[::]", "http://127.0.0.1:8000"),
+        ("::1", "http://[::1]:8000"),
+        ("2001:db8::42", "http://[2001:db8::42]:8000"),
+        ("[::1]", "http://[::1]:8000"),
+        ("192.0.2.1", "http://192.0.2.1:8000"),
+        ("localhost", "http://localhost:8000"),
+    ],
+)
+def test_get_public_base_url_from_bind_host(host, expected_url):
     config = {
-        "UYUNI_MCP_HOST": "0.0.0.0",
+        "UYUNI_MCP_HOST": host,
         "UYUNI_MCP_PORT": 8000,
         "UYUNI_MCP_PUBLIC_URL": None,
     }
 
-    assert server._get_public_base_url(config) == "http://127.0.0.1:8000"
+    assert server._get_public_base_url(config) == expected_url
+    assert config["UYUNI_MCP_HOST"] == host
