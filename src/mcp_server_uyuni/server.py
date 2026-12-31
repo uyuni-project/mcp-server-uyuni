@@ -102,11 +102,11 @@ class AuthTokenMiddleware(Middleware):
         if auth_header:
             # Expecting "Authorization: Bearer <token>"
             parts = auth_header.split()
-            if len(parts) == 2 and parts[0] == "Bearer":
+            if len(parts) == 2 and parts[0].lower() == "bearer":
                 token = parts[1]
                 logger.debug("Successfully extracted token from header.")
             else:
-                logger.warning(f"Malformed Authorization header received: {auth_header}")
+                logger.warning("Malformed Authorization header received.")
         else:
             logger.debug("No Authorization header found in the request.")
 
