@@ -993,12 +993,12 @@ def test_write_tool_enabled(monkeypatch):
         assert mock_tool_factory.called
 
 @pytest.mark.asyncio
-async def test_auth_middleware_extracts_token():
+@pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER", "bEaReR"])
+async def test_auth_middleware_extracts_token(scheme):
     middleware = server.AuthTokenMiddleware()
 
     mock_ctx = MagicMock()
-    # Mock the nested structure: ctx.fastmcp_context.request_context.request.headers
-    mock_ctx.fastmcp_context.request_context.request.headers = {'authorization': 'Bearer my-token'}
+    mock_ctx.fastmcp_context.request_context.request.headers = {'authorization': f'{scheme} My-Token'}
     mock_ctx.fastmcp_context.set_state = AsyncMock()
 
     async def call_next(ctx):
@@ -1006,7 +1006,7 @@ async def test_auth_middleware_extracts_token():
 
     await middleware.on_call_tool(mock_ctx, call_next)
 
-    mock_ctx.fastmcp_context.set_state.assert_awaited_once_with('token', 'my-token')
+    mock_ctx.fastmcp_context.set_state.assert_awaited_once_with('token', 'My-Token')
 
 @pytest.mark.asyncio
 async def test_auth_middleware_missing_header():
@@ -1024,11 +1024,14 @@ async def test_auth_middleware_missing_header():
     mock_ctx.fastmcp_context.set_state.assert_awaited_once_with('token', None)
 
 @pytest.mark.asyncio
-async def test_auth_middleware_malformed_header():
+@pytest.mark.parametrize("header", ["Basic test-secret", "Bearer test-secret extra"])
+async def test_auth_middleware_malformed_header(header, caplog, monkeypatch):
     middleware = server.AuthTokenMiddleware()
+    monkeypatch.setattr(server.logger, "propagate", True)
+    caplog.set_level("DEBUG", logger=server.logger.name)
 
     mock_ctx = MagicMock()
-    mock_ctx.fastmcp_context.request_context.request.headers = {'authorization': 'Basic user:pass'}
+    mock_ctx.fastmcp_context.request_context.request.headers = {'authorization': header}
     mock_ctx.fastmcp_context.set_state = AsyncMock()
 
     async def call_next(ctx):
@@ -1037,6 +1040,8 @@ async def test_auth_middleware_malformed_header():
     await middleware.on_call_tool(mock_ctx, call_next)
 
     mock_ctx.fastmcp_context.set_state.assert_awaited_once_with('token', None)
+    assert "Malformed Authorization header" in caplog.text
+    assert "test-secret" not in caplog.text
 
 def test_main_cli_stdio(monkeypatch):
     monkeypatch.setitem(server.CONFIG, "UYUNI_MCP_TRANSPORT", "stdio")
