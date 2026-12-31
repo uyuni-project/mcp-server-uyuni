@@ -52,6 +52,8 @@ def _get_public_base_url(config: Dict[str, Any]) -> str:
     public_host = config["UYUNI_MCP_HOST"]
     if public_host in {"0.0.0.0", "::", "[::]"}:
         public_host = "127.0.0.1"
+    elif ":" in public_host and not public_host.startswith("["):
+        public_host = f"[{public_host}]"
 
     return f'http://{public_host}:{config["UYUNI_MCP_PORT"]}'
 
